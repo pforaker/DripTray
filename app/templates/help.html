@@ -78,10 +78,17 @@
       </section>
 
       <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
-        <h2 class="text-lg font-bold text-amber-400">6. Multi-User Garages, Admin &amp; Mobile</h2>
+        <h2 class="text-lg font-bold text-amber-400">6. 3-Tier User Privileges, Multi-Garage Sharing &amp; Mobile</h2>
         <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
-          <li><strong>Custom Garages:</strong> Every user gets their own garage (renameable anytime in <strong>Settings</strong>). Admins see their own garage first, plus a filterable <strong>Other Garages</strong> fleet view.</li>
-          <li><strong>Transfers &amp; User Archiving:</strong> Admins can transfer a single rig (inside <strong>Edit Rig</strong>) or transfer an entire user's garage in <strong>Settings</strong>, and archive inactive users without losing vehicle history.</li>
+          <li><strong>3-Tier User Privileges:</strong>
+            <ul class="list-disc pl-5 mt-1 space-y-1 text-slate-400">
+              <li><strong>👑 Super Admin (ID 1):</strong> Protected primary account with global system access and unarchivable/undeletable safety.</li>
+              <li><strong>⭐ Admin:</strong> Can manage users, promote/demote members, assign/unassign garage access, and rename garages.</li>
+              <li><strong>👤 Member / Driver:</strong> Standard users with access restricted strictly to assigned garages.</li>
+            </ul>
+          </li>
+          <li><strong>Multi-Garage Sharing &amp; Fleet Overview:</strong> Users with access to multiple garages see their primary garage at the top under "My Garage", and all other assigned garages below under "Other Assigned Garages" with a garage filtering dropdown.</li>
+          <li><strong>Transfers &amp; User Archiving:</strong> Admins can transfer single rigs or entire garages in <strong>Settings</strong>, and archive inactive users without losing vehicle history.</li>
           <li><strong>AI Vision &amp; Voice Logging (Optional):</strong> Admins can enable or disable AI features anytime in <strong>Settings</strong> (supporting Gemini, OpenAI, or local Ollama). When enabled, use <strong>AI Scan</strong> on any vehicle to snap 1 or 2 photos (e.g., pump screen + dash odometer) to pre-fill forms, or use the <strong>Quick AI Voice / Text Log</strong> bar on Garage Overview to dictate multi-rig updates.</li>
           <li><strong>Mobile Shortcuts:</strong> Add DripTray to your phone's Home Screen, or use Android <em>HTTP Shortcuts</em> / Apple Shortcuts with your <code class="text-amber-300">dt_...</code> API key from <strong>Settings</strong> against <code class="text-amber-300">POST /api/ai-command</code> (<code class="text-amber-300">text</code>) or <code class="text-amber-300">POST /api/ai-log</code> (<code class="text-amber-300">photos</code>).</li>
         </ul>
