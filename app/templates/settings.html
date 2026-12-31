@@ -132,17 +132,43 @@
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-semibold">{{ u.username }}</span>
-              {% if u.is_admin %}<span class="px-2 py-0.5 text-xs rounded bg-amber-950 text-amber-300 border border-amber-800">Admin</span>{% endif %}
+              {% if u.id == 1 %}
+              <span class="px-2 py-0.5 text-xs rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">👑 Super Admin</span>
+              {% elif u.is_admin %}
+              <span class="px-2 py-0.5 text-xs rounded bg-amber-950 text-amber-300 border border-amber-800">Admin</span>
+              {% else %}
+              <span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-slate-400 border border-slate-700">Member</span>
+              {% endif %}
               {% if not u.is_active %}<span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-slate-400 border border-slate-700">Archived / Inactive</span>{% endif %}
             </div>
+            {% if u.id != 1 or user.id == 1 %}
             <form method="post" action="/settings/users/{{ u.id }}/garage" class="flex items-center gap-1.5">
               <input name="garage_name" value="{{ u.garage_name or '' }}" placeholder="Garage name" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs" />
               <button class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">Rename</button>
             </form>
+            {% else %}
+            <div class="text-xs text-slate-400">Garage: <span class="text-slate-200 font-semibold">{{ u.garage_name or 'Super Admin Garage' }}</span></div>
+            {% endif %}
+
+            <!-- Garage Access Assignments (for non-admin members/drivers) -->
+            {% if not u.is_admin %}
+            <form method="post" action="/settings/users/{{ u.id }}/garages" class="mt-2 p-2 bg-slate-950/40 rounded border border-slate-800 space-y-1.5">
+              <div class="text-[11px] font-semibold text-slate-400">Assigned Garages:</div>
+              <div class="flex flex-wrap gap-2">
+                {% for g in all_garages %}
+                <label class="flex items-center gap-1.5 text-xs text-slate-300">
+                  <input type="checkbox" name="garage_ids" value="{{ g.id }}" {% if user_garage_map.get(u.id) and g.id in user_garage_map.get(u.id) %}checked{% endif %} class="rounded bg-slate-800 border-slate-700 text-amber-500" />
+                  {{ g.name }}
+                </label>
+                {% endfor %}
+              </div>
+              <button class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[11px] font-semibold">Save Garages</button>
+            </form>
+            {% endif %}
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            {% if all_users | length > 1 %}
+            {% if all_users | length > 1 and u.id != 1 %}
             <form method="post" action="/settings/users/{{ u.id }}/transfer-garage" onsubmit="return confirm('Transfer ALL vehicles from {{ u.username }} to the selected user?')" class="flex items-center gap-1">
               <select name="to_user_id" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs">
                 {% for dest in all_users if dest.id != u.id %}
@@ -153,7 +179,12 @@
             </form>
             {% endif %}
 
-            {% if u.id != user.id %}
+            {% if u.id != 1 and u.id != user.id %}
+            <form method="post" action="/settings/users/{{ u.id }}/toggle-admin">
+              <button class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">
+                {{ "Revoke Admin" if u.is_admin else "Make Admin" }}
+              </button>
+            </form>
             <form method="post" action="/settings/users/{{ u.id }}/toggle-active">
               <button class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">
                 {{ "Archive User" if u.is_active else "Restore User" }}
@@ -162,6 +193,8 @@
             <form method="post" action="/settings/users/{{ u.id }}/delete" onsubmit="return confirm('PERMANENTLY delete user {{ u.username }} and all their vehicles? Consider Archiving instead.')">
               <button class="px-2.5 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 text-xs">Delete</button>
             </form>
+            {% elif u.id == 1 %}
+            <span class="text-xs text-slate-500">Super Admin (Protected)</span>
             {% else %}
             <span class="text-xs text-slate-500">Current User</span>
             {% endif %}

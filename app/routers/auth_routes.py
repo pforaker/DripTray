@@ -33,12 +33,17 @@ def setup_submit(request: Request, username: str = Form(...), password: str = Fo
         conn.close()
         return RedirectResponse("/login", status_code=302)
     try:
+        g_name = make_garage_name(username)
         cur = conn.execute(
             "INSERT INTO users (username, password_hash, api_key, is_admin, garage_name) VALUES (?, ?, ?, 1, ?)",
-            (username.strip(), hash_password(password), generate_api_key(), make_garage_name(username)),
+            (username.strip(), hash_password(password), generate_api_key(), g_name),
         )
+        user_id = cur.lastrowid
+        cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        garage_id = cur_g.lastrowid
+        conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (user_id, garage_id))
         conn.commit()
-        request.session["user_id"] = cur.lastrowid
+        request.session["user_id"] = user_id
     except sqlite3.IntegrityError:
         conn.close()
         return RedirectResponse("/login", status_code=302)
@@ -78,10 +83,27 @@ def settings_page(request: Request):
         conn.execute("SELECT id, username, is_admin, garage_name, COALESCE(is_active, 1) AS is_active, created_at FROM users ORDER BY id ASC").fetchall()
         if user["is_admin"] else []
     )
+    all_garages = conn.execute("SELECT id, name FROM garages ORDER BY name ASC").fetchall() if user["is_admin"] else []
+    
+    user_garage_map = {}
+    if user["is_admin"]:
+        for ug in conn.execute("SELECT user_id, garage_id FROM user_garages").fetchall():
+            user_garage_map.setdefault(ug["user_id"], set()).add(ug["garage_id"])
+
     conn.close()
     return templates.TemplateResponse(
         "settings.html",
-        {"request": request, "user": user, "all_users": all_users, "ai_cfg": get_ai_config() if user["is_admin"] else {}, "msg": request.query_params.get("msg"), "err": request.query_params.get("err"), "version": APP_VERSION},
+        {
+            "request": request, 
+            "user": user, 
+            "all_users": all_users, 
+            "all_garages": all_garages,
+            "user_garage_map": user_garage_map,
+            "ai_cfg": get_ai_config() if user["is_admin"] else {}, 
+            "msg": request.query_params.get("msg"), 
+            "err": request.query_params.get("err"), 
+            "version": APP_VERSION
+        },
     )
 
 @router.post("/settings/garage")
@@ -91,6 +113,13 @@ def update_garage_name(garage_name: str = Form(...), user: dict = Depends(requir
     if clean:
         conn = get_db()
         conn.execute("UPDATE users SET garage_name = ? WHERE id = ?", (clean, user["id"]))
+        ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? AND role = 'owner' LIMIT 1", (user["id"],)).fetchone()
+        if ug:
+            conn.execute("UPDATE garages SET name = ? WHERE id = ?", (clean, ug["garage_id"]))
+        else:
+            cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (clean,))
+            g_id = cur_g.lastrowid
+            conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (user["id"], g_id))
         conn.commit()
         conn.close()
     return RedirectResponse("/settings?msg=Garage+name+updated", status_code=302)
@@ -122,10 +151,15 @@ def admin_add_user(username: str = Form(...), password: str = Form(...), is_admi
         raise HTTPException(status_code=403, detail="Admin only")
     conn = get_db()
     try:
-        conn.execute(
+        g_name = make_garage_name(username)
+        cur = conn.execute(
             "INSERT INTO users (username, password_hash, api_key, is_admin, garage_name) VALUES (?, ?, ?, ?, ?)",
-            (username.strip(), hash_password(password), generate_api_key(), 1 if is_admin else 0, make_garage_name(username)),
+            (username.strip(), hash_password(password), generate_api_key(), 1 if is_admin else 0, g_name),
         )
+        user_id = cur.lastrowid
+        cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        garage_id = cur_g.lastrowid
+        conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (user_id, garage_id))
         conn.commit()
     except sqlite3.IntegrityError:
         conn.close()
@@ -135,13 +169,22 @@ def admin_add_user(username: str = Form(...), password: str = Form(...), is_admi
 
 @router.post("/settings/users/{target_id}/garage")
 def admin_rename_garage(target_id: int, garage_name: str = Form(...), user: dict = Depends(require_user)):
-    """Admin-only: Rename any user's garage."""
+    """Admin-only: Rename any user's garage (Super Admin garage can only be renamed by Super Admin)."""
     if not user["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin only")
+    if target_id == 1 and user["id"] != 1:
+        return RedirectResponse("/settings?err=Cannot+rename+super+admin+garage", status_code=302)
     clean = garage_name.strip()
     if clean:
         conn = get_db()
         conn.execute("UPDATE users SET garage_name = ? WHERE id = ?", (clean, target_id))
+        ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? AND role = 'owner' LIMIT 1", (target_id,)).fetchone()
+        if ug:
+            conn.execute("UPDATE garages SET name = ? WHERE id = ?", (clean, ug["garage_id"]))
+        else:
+            cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (clean,))
+            g_id = cur_g.lastrowid
+            conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (target_id, g_id))
         conn.commit()
         conn.close()
     return RedirectResponse("/settings?msg=User+garage+renamed", status_code=302)
@@ -158,16 +201,60 @@ def transfer_entire_garage(target_id: int, to_user_id: int = Form(...), user: di
     if not dest:
         conn.close()
         return RedirectResponse("/settings?err=Target+user+not+found", status_code=302)
-    cur = conn.execute("UPDATE vehicles SET user_id = ? WHERE user_id = ?", (to_user_id, target_id))
+    
+    target_ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? LIMIT 1", (to_user_id,)).fetchone()
+    target_garage_id = target_ug["garage_id"] if target_ug else None
+    if not target_garage_id:
+        t_user = conn.execute("SELECT username, garage_name FROM users WHERE id = ?", (to_user_id,)).fetchone()
+        g_name = (t_user["garage_name"] if t_user else None) or "Garage"
+        cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        target_garage_id = cur_g.lastrowid
+        conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (to_user_id, target_garage_id))
+
+    cur = conn.execute("UPDATE vehicles SET user_id = ?, garage_id = ? WHERE user_id = ?", (to_user_id, target_garage_id, target_id))
     conn.commit()
     conn.close()
     return RedirectResponse(f"/settings?msg=Transferred+{cur.rowcount}+rig(s)+to+{dest['username']}", status_code=302)
+
+@router.post("/settings/users/{target_id}/garages")
+def admin_update_user_garages(target_id: int, garage_ids: list[int] = Form([]), user: dict = Depends(require_user)):
+    """Admin-only: Update which garages a user has access to."""
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin only")
+    conn = get_db()
+    conn.execute("DELETE FROM user_garages WHERE user_id = ?", (target_id,))
+    for gid in garage_ids:
+        conn.execute("INSERT OR IGNORE INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'member')", (target_id, gid))
+    conn.commit()
+    conn.close()
+    return RedirectResponse("/settings?msg=User+garage+access+updated", status_code=302)
+
+@router.post("/settings/users/{target_id}/toggle-admin")
+def admin_toggle_user_admin(target_id: int, user: dict = Depends(require_user)):
+    """Admin-only: Promote or demote a user's admin privileges (Super Admin id=1 cannot be demoted)."""
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin only")
+    if target_id == 1:
+        return RedirectResponse("/settings?err=Cannot+modify+super+admin+privileges", status_code=302)
+    if target_id == user["id"]:
+        return RedirectResponse("/settings?err=Cannot+change+your+own+admin+status", status_code=302)
+    
+    conn = get_db()
+    target = conn.execute("SELECT is_admin FROM users WHERE id = ?", (target_id,)).fetchone()
+    if target:
+        new_val = 0 if target["is_admin"] else 1
+        conn.execute("UPDATE users SET is_admin = ? WHERE id = ?", (new_val, target_id))
+        conn.commit()
+    conn.close()
+    return RedirectResponse("/settings?msg=User+admin+status+updated", status_code=302)
 
 @router.post("/settings/users/{target_id}/toggle-active")
 def admin_toggle_user_active(target_id: int, user: dict = Depends(require_user)):
     """Admin-only: Archive (deactivate) or restore a user without deleting their vehicle history."""
     if not user["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin only")
+    if target_id == 1:
+        return RedirectResponse("/settings?err=Cannot+archive+super+admin", status_code=302)
     if target_id == user["id"]:
         return RedirectResponse("/settings?err=Cannot+archive+your+own+account", status_code=302)
     conn = get_db()
@@ -183,6 +270,8 @@ def admin_delete_user(target_id: int, user: dict = Depends(require_user)):
     """Admin-only: Permanently remove a user account."""
     if not user["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin only")
+    if target_id == 1:
+        return RedirectResponse("/settings?err=Cannot+delete+super+admin", status_code=302)
     if target_id == user["id"]:
         return RedirectResponse("/settings?err=Cannot+delete+your+own+account", status_code=302)
     conn = get_db()

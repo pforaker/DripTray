@@ -46,3 +46,41 @@ def require_user(request: Request) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     return user
+
+def get_user_garage_ids(user_id: int, is_admin: int = 0) -> list[int]:
+    """Return a list of garage IDs accessible to the user (all if admin, or joined garages via user_garages)."""
+    conn = get_db()
+    if is_admin:
+        garages = conn.execute("SELECT id FROM garages").fetchall()
+    else:
+        garages = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ?", (user_id,)).fetchall()
+    conn.close()
+    return [g["garage_id"] if "garage_id" in g else g["id"] for g in garages]
+
+def user_can_access_vehicle(user: dict, vehicle_id: int) -> bool:
+    """Check if a user has access to a vehicle based on garage membership or admin status."""
+    if user["is_admin"]:
+        return True
+    conn = get_db()
+    v = conn.execute("SELECT garage_id FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
+    if not v or v["garage_id"] is None:
+        conn.close()
+        return False
+    access = conn.execute(
+        "SELECT 1 FROM user_garages WHERE user_id = ? AND garage_id = ?",
+        (user["id"], v["garage_id"])
+    ).fetchone()
+    conn.close()
+    return access is not None
+
+def user_can_access_garage(user: dict, garage_id: int) -> bool:
+    """Check if a user has access to a specific garage."""
+    if user["is_admin"]:
+        return True
+    conn = get_db()
+    access = conn.execute(
+        "SELECT 1 FROM user_garages WHERE user_id = ? AND garage_id = ?",
+        (user["id"], garage_id)
+    ).fetchone()
+    conn.close()
+    return access is not None

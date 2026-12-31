@@ -37,6 +37,21 @@ def init_db() -> None:
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS garages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS user_garages (
+        user_id INTEGER NOT NULL,
+        garage_id INTEGER NOT NULL,
+        role TEXT DEFAULT 'member',
+        PRIMARY KEY (user_id, garage_id),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (garage_id) REFERENCES garages(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -45,6 +60,7 @@ def init_db() -> None:
     CREATE TABLE IF NOT EXISTS vehicles (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
+        garage_id INTEGER,
         name TEXT NOT NULL,
         year INTEGER,
         make TEXT,
@@ -60,7 +76,8 @@ def init_db() -> None:
         last_odo_date TEXT,
         notes TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (garage_id) REFERENCES garages(id) ON DELETE CASCADE
     );
 
     CREATE TABLE IF NOT EXISTS fuel_logs (
@@ -147,6 +164,8 @@ def init_db() -> None:
         cur.execute("ALTER TABLE users ADD COLUMN is_active INTEGER DEFAULT 1")
 
     v_cols = [r[1] for r in cur.execute("PRAGMA table_info(vehicles)").fetchall()]
+    if "garage_id" not in v_cols:
+        cur.execute("ALTER TABLE vehicles ADD COLUMN garage_id INTEGER")
     if "is_archived" not in v_cols:
         cur.execute("ALTER TABLE vehicles ADD COLUMN is_archived INTEGER DEFAULT 0")
     if "is_starred" not in v_cols:
@@ -155,6 +174,31 @@ def init_db() -> None:
         cur.execute("ALTER TABLE vehicles ADD COLUMN odo_remind_days INTEGER")
     if "last_odo_date" not in v_cols:
         cur.execute("ALTER TABLE vehicles ADD COLUMN last_odo_date TEXT")
+
+    # Seed garages and user_garages for existing users and vehicles
+    users_without_garage = cur.execute("""
+        SELECT u.id, u.garage_name, u.username FROM users u
+        WHERE NOT EXISTS (SELECT 1 FROM user_garages ug WHERE ug.user_id = u.id)
+    """).fetchall()
+
+    for u in users_without_garage:
+        g_name = u["garage_name"] or f"{u['username']}'s Garage"
+        cur.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        g_id = cur.lastrowid
+        cur.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (u["id"], g_id))
+
+    vehicles_without_garage = cur.execute("SELECT id, user_id FROM vehicles WHERE garage_id IS NULL").fetchall()
+    for v in vehicles_without_garage:
+        ug = cur.execute("SELECT garage_id FROM user_garages WHERE user_id = ? LIMIT 1", (v["user_id"],)).fetchone()
+        if ug:
+            cur.execute("UPDATE vehicles SET garage_id = ? WHERE id = ?", (ug["garage_id"], v["id"]))
+        else:
+            u_info = cur.execute("SELECT username, garage_name FROM users WHERE id = ?", (v["user_id"],)).fetchone()
+            g_name = (u_info["garage_name"] if u_info else None) or "Default Garage"
+            cur.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+            g_id = cur.lastrowid
+            cur.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (v["user_id"], g_id))
+            cur.execute("UPDATE vehicles SET garage_id = ? WHERE id = ?", (g_id, v["id"]))
 
     r_cols = [r[1] for r in cur.execute("PRAGMA table_info(reminders)").fetchall()]
     if "default_parts" not in r_cols:

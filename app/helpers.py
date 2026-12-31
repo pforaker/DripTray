@@ -51,12 +51,17 @@ def update_vehicle_odo(conn, vehicle_id: int, new_odo: int) -> None:
         )
 
 def get_authorized_vehicle(conn, vehicle_id: int, user: dict):
-    """Fetch a vehicle and verify that the user owns it or has admin privileges."""
+    """Fetch a vehicle and verify that the user has access to its garage or has admin privileges."""
     v = conn.execute("SELECT * FROM vehicles WHERE id = ?", (vehicle_id,)).fetchone()
     if not v:
         raise HTTPException(status_code=404, detail="Vehicle not found")
-    if not user["is_admin"] and v["user_id"] != user["id"]:
-        raise HTTPException(status_code=403, detail="Not authorized to access this vehicle")
+    if not user["is_admin"]:
+        has_access = conn.execute(
+            "SELECT 1 FROM user_garages WHERE user_id = ? AND garage_id = ?",
+            (user["id"], v["garage_id"])
+        ).fetchone() if v["garage_id"] else None
+        if not has_access and v["user_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="Not authorized to access this vehicle")
     return v
 
 def compute_vehicle_stats(vehicle, fuel_logs, service_records, repairs) -> dict:

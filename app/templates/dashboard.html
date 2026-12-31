@@ -47,10 +47,7 @@
       <button onclick="document.getElementById('addVehicleModal').classList.remove('hidden')" class="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold">+ Add Your First Rig</button>
     </div>
     {% elif not active_vehicle %}
-    {% set active_summary = garage_summary | rejectattr("vehicle.is_archived") | list %}
-    {% set archived_summary = garage_summary | selectattr("vehicle.is_archived") | list %}
-    {% set my_rigs = active_summary | selectattr("vehicle.user_id", "equalto", user.id) | list %}
-    {% set other_rigs = active_summary | rejectattr("vehicle.user_id", "equalto", user.id) | list %}
+    {% set my_rigs = garage_summary | rejectattr("vehicle.is_archived") | list %}
     <div class="space-y-6">
       {% if ai_enabled %}
       <!-- Quick AI Voice / Text Command Bar -->
@@ -111,16 +108,16 @@
       </div>
       {% endif %}
 
-      {% if user.is_admin and other_rigs %}
+      {% if other_rigs %}
       {% set unique_garages = other_rigs | map(attribute="vehicle.garage_name") | unique | list %}
       <div class="pt-4 border-t border-slate-800 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-lg font-bold text-slate-200">Other Garages <span class="text-xs font-normal text-amber-400 ml-1">(Admin Fleet View)</span></h2>
-            <p class="text-xs text-slate-400">Filter by garage or view all user vehicles</p>
+            <h2 class="text-lg font-bold text-slate-200">Other Assigned Garages</h2>
+            <p class="text-xs text-slate-400">Filter by garage or view all assigned vehicles</p>
           </div>
           <select id="garageFilter" onchange="filterGarages(this.value)" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200">
-            <option value="ALL">All Other Garages ({{ unique_garages | length }})</option>
+            <option value="ALL">All Assigned Garages ({{ unique_garages | length }})</option>
             {% for g in unique_garages %}
             <option value="{{ g }}">{{ g }}</option>
             {% endfor %}

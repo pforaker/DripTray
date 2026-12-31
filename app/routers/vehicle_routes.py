@@ -35,27 +35,38 @@ def home(request: Request):
         conn.commit()
         user["garage_name"] = gname
 
-    # Admins can view all garages; regular users see only their own rigs
+    # Admins can view all garages; regular users see garages they are members of
     if user["is_admin"]:
         vehicles = conn.execute(
-            """SELECT v.*, u.username AS owner_name, COALESCE(u.garage_name, u.username || 's Garage') AS garage_name
-               FROM vehicles v JOIN users u ON v.user_id = u.id
-               ORDER BY (v.user_id = ?) DESC, COALESCE(v.is_starred, 0) DESC, LOWER(v.name) ASC""",
-            (user["id"],),
+            """SELECT v.*, u.username AS owner_name, COALESCE(g.name, u.garage_name, u.username || 's Garage') AS garage_name
+               FROM vehicles v 
+               JOIN users u ON v.user_id = u.id 
+               LEFT JOIN garages g ON v.garage_id = g.id
+               ORDER BY COALESCE(v.is_starred, 0) DESC, LOWER(v.name) ASC"""
         ).fetchall()
     else:
         vehicles = conn.execute(
-            """SELECT v.*, u.username AS owner_name, COALESCE(u.garage_name, u.username || 's Garage') AS garage_name
-               FROM vehicles v JOIN users u ON v.user_id = u.id
-               WHERE v.user_id = ? ORDER BY COALESCE(v.is_starred, 0) DESC, LOWER(v.name) ASC""",
-            (user["id"],),
+            """SELECT v.*, u.username AS owner_name, COALESCE(g.name, u.garage_name, u.username || 's Garage') AS garage_name
+               FROM vehicles v 
+               JOIN users u ON v.user_id = u.id 
+               LEFT JOIN garages g ON v.garage_id = g.id
+               WHERE v.garage_id IN (SELECT garage_id FROM user_garages WHERE user_id = ?) 
+                  OR v.user_id = ?
+               ORDER BY COALESCE(v.is_starred, 0) DESC, LOWER(v.name) ASC""",
+            (user["id"], user["id"]),
         ).fetchall()
 
     selected_id = request.query_params.get("vehicle_id")
     active_vehicle = next((v for v in vehicles if str(v["id"]) == str(selected_id)), None) if (vehicles and selected_id) else None
 
-    fuel_logs, service_records, repairs, reminders, odometer_logs, garage_summary = [], [], [], [], [], []
+    fuel_logs, service_records, repairs, reminders, odometer_logs, garage_summary, other_rigs, archived_summary = [], [], [], [], [], [], [], []
     stats = {"avg_mpg": None, "last_mpg": None, "total_spend": 0.0, "cost_per_mile": None, "tracked_miles": 0, "def_gal": 0.0, "def_cost": 0.0, "miles_per_def": None}
+
+    owned_garage_ids = [g["garage_id"] for g in conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? AND role = 'owner'", (user["id"],)).fetchall()]
+    if not owned_garage_ids:
+        ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? LIMIT 1", (user["id"],)).fetchone()
+        if ug:
+            owned_garage_ids = [ug["garage_id"]]
 
     if active_vehicle:
         vid = active_vehicle["id"]
@@ -80,12 +91,18 @@ def home(request: Request):
             f_cost = conn.execute("SELECT COALESCE(SUM(total_cost), 0) + COALESCE(SUM(def_cost), 0) FROM fuel_logs WHERE vehicle_id = ?", (vid,)).fetchone()[0]
             s_cost = conn.execute("SELECT COALESCE(SUM(cost), 0) FROM service_records WHERE vehicle_id = ?", (vid,)).fetchone()[0]
             r_cost = conn.execute("SELECT COALESCE(SUM(cost), 0) FROM repairs WHERE vehicle_id = ?", (vid,)).fetchone()[0]
-            garage_summary.append({
+            item = {
                 "vehicle": v,
                 "overdue": overdue,
                 "due_soon": due_soon,
                 "total_spent": round((f_cost or 0) + (s_cost or 0) + (r_cost or 0), 2),
-            })
+            }
+            if v["is_archived"]:
+                archived_summary.append(item)
+            elif v["garage_id"] in owned_garage_ids or v["user_id"] == user["id"]:
+                garage_summary.append(item)
+            else:
+                other_rigs.append(item)
 
     all_users = conn.execute("SELECT id, username, garage_name, COALESCE(is_active, 1) AS is_active FROM users ORDER BY username ASC").fetchall() if user["is_admin"] else []
     conn.close()
@@ -99,6 +116,8 @@ def home(request: Request):
             "active_vehicle": active_vehicle,
             "stats": stats,
             "garage_summary": garage_summary,
+            "other_rigs": other_rigs,
+            "archived_summary": archived_summary,
             "all_users": all_users,
             "fuel_logs": fuel_logs,
             "service_records": service_records,
@@ -127,10 +146,18 @@ def add_vehicle(
 ):
     """Create a new vehicle inside the signed-in user's garage."""
     conn = get_db()
+    ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? LIMIT 1", (user["id"],)).fetchone()
+    garage_id = ug["garage_id"] if ug else None
+    if not garage_id:
+        g_name = user.get("garage_name") or f"{user['username']}'s Garage"
+        cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        garage_id = cur_g.lastrowid
+        conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (user["id"], garage_id))
+
     cur = conn.execute(
-        """INSERT INTO vehicles (user_id, name, year, make, model, vin, license_plate, odometer, fuel_type, requires_def, odo_remind_days, last_odo_date)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (user["id"], name.strip(), to_int(year), make.strip(), model.strip(), vin.strip(), license_plate.strip(), odometer, fuel_type, 1 if requires_def else 0, to_int(odo_remind_days), date.today().isoformat()),
+        """INSERT INTO vehicles (user_id, garage_id, name, year, make, model, vin, license_plate, odometer, fuel_type, requires_def, odo_remind_days, last_odo_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (user["id"], garage_id, name.strip(), to_int(year), make.strip(), model.strip(), vin.strip(), license_plate.strip(), odometer, fuel_type, 1 if requires_def else 0, to_int(odo_remind_days), date.today().isoformat()),
     )
     conn.commit()
     vid = cur.lastrowid
@@ -183,7 +210,17 @@ def transfer_vehicle(vehicle_id: int, new_user_id: int = Form(...), user: dict =
     if not conn.execute("SELECT id FROM users WHERE id = ?", (new_user_id,)).fetchone():
         conn.close()
         raise HTTPException(status_code=404, detail="Target user not found")
-    conn.execute("UPDATE vehicles SET user_id = ? WHERE id = ?", (new_user_id, vehicle_id))
+    
+    target_ug = conn.execute("SELECT garage_id FROM user_garages WHERE user_id = ? LIMIT 1", (new_user_id,)).fetchone()
+    target_garage_id = target_ug["garage_id"] if target_ug else None
+    if not target_garage_id:
+        t_user = conn.execute("SELECT username, garage_name FROM users WHERE id = ?", (new_user_id,)).fetchone()
+        g_name = (t_user["garage_name"] if t_user else None) or "Garage"
+        cur_g = conn.execute("INSERT INTO garages (name) VALUES (?)", (g_name,))
+        target_garage_id = cur_g.lastrowid
+        conn.execute("INSERT INTO user_garages (user_id, garage_id, role) VALUES (?, ?, 'owner')", (new_user_id, target_garage_id))
+
+    conn.execute("UPDATE vehicles SET user_id = ?, garage_id = ? WHERE id = ?", (new_user_id, target_garage_id, vehicle_id))
     conn.commit()
     conn.close()
     return RedirectResponse(f"/?vehicle_id={vehicle_id}", status_code=302)
