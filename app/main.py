@@ -1,5 +1,7 @@
-# DripTray FastAPI application entry point, middleware, and router registration.
+from contextlib import asynccontextmanager
+import logging
 import os
+import secrets
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -11,8 +13,24 @@ from app.routers import auth_routes, log_routes, vehicle_routes
 
 BASE_DIR = Path(__file__).resolve().parent
 
-app = FastAPI(title="DripTray", version=APP_VERSION)
-app.add_middleware(SessionMiddleware, secret_key=os.getenv("SECRET_KEY", "driptray-dev-secret-change-me"))
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_hex(32)
+    logging.warning("SECRET_KEY environment variable not set! Using an auto-generated random secret key. Sessions will be invalidated on restart.")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialize SQLite database tables and run safe schema migrations on startup."""
+    init_db()
+    yield
+
+app = FastAPI(title="DripTray", version=APP_VERSION, lifespan=lifespan)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SECRET_KEY,
+    same_site="lax",
+    https_only=os.getenv("COOKIE_SECURE", "false").lower() == "true",
+)
 
 # Mount static PWA assets and persistent user upload directory
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -23,11 +41,6 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 app.include_router(auth_routes.router)
 app.include_router(vehicle_routes.router)
 app.include_router(log_routes.router)
-
-@app.on_event("startup")
-def startup() -> None:
-    """Initialize SQLite database tables and run safe schema migrations."""
-    init_db()
 
 @app.get("/api/version")
 def api_version() -> dict:
