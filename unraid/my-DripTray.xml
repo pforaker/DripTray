@@ -11,7 +11,7 @@
   <Overview>Self-hosted, offline-capable vehicle fuel, DEF, preventative maintenance, and repair tracker with multi-user garages and optional AI Vision receipt/odometer scanning.</Overview>
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]</WebUI>
-  <Icon>https://githubusercontent.com</Icon>
+  <Icon>https://raw.githubusercontent.com/pforaker/DripTray/main/app/static/icon.png</Icon>
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Web interface port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
   <Config Name="AppData Storage" Target="/data" Default="/mnt/user/appdata/driptray" Mode="rw" Description="Persistent SQLite database and uploaded receipt/pump photos" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/driptray</Config>
   <Config Name="Session Secret Key" Target="SECRET_KEY" Default="change-this-random-secret-key" Mode="" Description="Random secret string used to sign login session cookies" Type="Variable" Display="always" Required="true" Mask="true">change-this-random-secret-key</Config>
