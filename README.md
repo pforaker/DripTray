@@ -28,8 +28,12 @@ services:
 Run `docker compose up -d --build`, open `http://localhost:8080`, and create your initial Admin account.
 
 ## Unraid Installation
-1. Copy `unraid/my-DripTray.xml` into `/boot/config/plugins/dockerMan/templates-user/` on your Unraid flash drive (or configure a new container pointing to `/mnt/user/appdata/driptray` mapped to `/data` on port `8080`).
-2. Replace `YOUR_GITHUB_USER` in the repository field with your GitHub Container Registry path.
+1. Open the **Unraid Terminal** and download the template directly into Unraid's user templates folder:
+   ```bash
+   H="raw.githubusercontent" && curl -fsSL "https://\${H}.com/pforaker/DripTray/main/unraid/my-DripTray.xml" -o /boot/config/plugins/dockerMan/templates-user/my-DripTray.xml
+   ```
+2. Refresh the **Docker** tab in Unraid &rarr; click **Add Container** &rarr; select **DripTray** from the **Template** dropdown.
+3. Set a random **Session Secret Key** (`SECRET_KEY`), adjust the host port if desired (default `8080`), and click **Apply**.
 
 ## License
 Licensed under the **GNU General Public License v3.0 (GPLv3)** — see `app/LICENSE` or `/license` in the web UI.
