@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DripTray Garage</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <script src="/static/tailwind.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-16">
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-3.5 sm:py-3 flex flex-wrap items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-2.5 hover:opacity-90 transition shrink-0" title="Garage Home">
+        <img src="/static/icon.svg" class="w-8 h-8" alt="DripTray" />
+        <span class="font-bold text-xl text-amber-400">DripTray</span>
+      </a>
+
+      {% if vehicles %}
+      <form method="get" action="/" class="w-full sm:w-auto sm:flex-1 sm:max-w-xs order-last sm:order-none">
+        <select name="vehicle_id" onchange="this.form.submit()" class="w-full truncate bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 sm:py-2 text-sm">
+          <option value="">All Rigs (Home)</option>
+          {% for v in vehicles if not v.is_archived %}
+          <option value="{{ v.id }}" {% if active_vehicle and v.id == active_vehicle.id %}selected{% endif %}>
+            {% if v.is_starred %}★ {% endif %}{{ v.name }} ({{ "{:,}".format(v.odometer or 0) }} mi){% if v.user_id != user.id %} — [{{ v.garage_name }}]{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="openModal('addVehicleModal')" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-amber-500 text-slate-950 font-semibold text-sm sm:text-xs">+ Rig</button>
+        <a href="/help" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm sm:text-xs hover:border-amber-400">Help</a>
+        <a href="/settings" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm sm:text-xs hover:border-amber-400">Settings</a>
+        <a href="/logout" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 text-slate-400 text-sm sm:text-xs">Logout</a>
+      </div>
+    </div>
+  </header>
+  <main class="max-w-6xl mx-auto px-4 pt-6 space-y-6">
+    {% if not vehicles %}
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center">
+      <h2 class="text-xl font-bold mb-2">Welcome to DripTray!</h2>
+      <p class="text-slate-400 mb-4">Add your first vehicle to start tracking mileage, fuel, DEF, maintenance, and repairs.</p>
+      <button onclick="document.getElementById('addVehicleModal').classList.remove('hidden')" class="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold">+ Add Your First Rig</button>
+    </div>
+    {% elif not active_vehicle %}
+    {% set active_summary = garage_summary | rejectattr("vehicle.is_archived") | list %}
+    {% set archived_summary = garage_summary | selectattr("vehicle.is_archived") | list %}
+    {% set my_rigs = active_summary | selectattr("vehicle.user_id", "equalto", user.id) | list %}
+    {% set other_rigs = active_summary | rejectattr("vehicle.user_id", "equalto", user.id) | list %}
+    <div class="space-y-6">
+      {% if ai_enabled %}
+      <!-- Quick AI Voice / Text Command Bar -->
+      <div class="bg-slate-900 border border-indigo-900/60 rounded-2xl p-4 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-indigo-300">🎙️ Quick AI Voice / Text Log</span>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">Tap input &rarr; use phone mic or type natural updates across any of your rigs</span>
+        </div>
+        <form onsubmit="runAiVoiceCmd(event)" class="flex flex-col sm:flex-row gap-2">
+          <input type="text" id="aiCmdInput" placeholder="e.g. Update Silverado mileage to 113,400 and log 14.5 gal gas at $44 on Outback" required class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm" />
+          <button type="submit" id="aiCmdBtn" class="px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm shrink-0">Log via AI</button>
+        </form>
+        <div id="aiCmdResult" class="hidden text-xs rounded-lg p-2.5"></div>
+      </div>
+
+      {% endif %}
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-amber-400">{{ user.garage_name }}</h1>
+          <p class="text-sm text-slate-400">Your personal garage • Select a rig to view logs &amp; reminders</p>
+        </div>
+        <button onclick="document.getElementById('addVehicleModal').classList.remove('hidden')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">+ Add Rig</button>
+      </div>
+
+      {% if my_rigs %}
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {% for item in my_rigs %}
+        {% set v = item.vehicle %}
+        <a href="/?vehicle_id={{ v.id }}" class="block rounded-2xl p-5 transition space-y-3 {% if item.overdue > 0 %}bg-rose-950/35 border-2 border-rose-500 shadow-lg shadow-rose-950/40 hover:border-rose-400{% elif item.due_soon > 0 %}bg-amber-950/30 border-2 border-amber-400 shadow-lg shadow-amber-950/30 hover:border-amber-300{% else %}bg-slate-900 border border-slate-800 hover:border-amber-500/60{% endif %}">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <h2 class="text-lg font-bold text-slate-100">{{ v.name }}</h2>
+              <p class="text-xs text-slate-400">{{ v.year or '' }} {{ v.make }} {{ v.model }}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <form method="post" action="/vehicles/{{ v.id }}/star" onclick="event.stopPropagation()">
+                <input type="hidden" name="next_url" value="/" />
+                <button type="submit" title="{{ 'Unstar vehicle' if v.is_starred else 'Star vehicle to pin to top' }}" class="text-base leading-none {{ 'text-amber-400' if v.is_starred else 'text-slate-600 hover:text-amber-400' }}">{{ "★" if v.is_starred else "☆" }}</button>
+              </form>
+              <span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-amber-400">{{ v.fuel_type }}</span>
+            </div>
+          </div>
+          <div class="flex items-baseline justify-between pt-2 border-t border-slate-800/80">
+            <div><div class="text-[11px] text-slate-500 uppercase">Odometer</div><div class="text-lg font-mono font-bold text-amber-400">{{ "{:,}".format(v.odometer or 0) }} mi</div></div>
+            <div class="text-right"><div class="text-[11px] text-slate-500 uppercase">Tracked Spend</div><div class="text-sm font-semibold text-slate-300">${{ "{:,.2f}".format(item.total_spent) }}</div></div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            {% if item.overdue > 0 %}<span class="animate-pulse px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-600 text-white">{{ item.overdue }} Overdue</span>{% endif %}
+            {% if item.due_soon > 0 %}<span class="animate-pulse px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-400 text-slate-950">{{ item.due_soon }} Due Soon</span>{% endif %}
+            {% if item.overdue == 0 and item.due_soon == 0 %}<span class="px-2 py-0.5 text-xs rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">All Caught Up</span>{% endif %}
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">
+        No rigs in {{ user.garage_name }} yet. Click <strong>+ Add Rig</strong> to add yours!
+      </div>
+      {% endif %}
+
+      {% if user.is_admin and other_rigs %}
+      {% set unique_garages = other_rigs | map(attribute="vehicle.garage_name") | unique | list %}
+      <div class="pt-4 border-t border-slate-800 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold text-slate-200">Other Garages <span class="text-xs font-normal text-amber-400 ml-1">(Admin Fleet View)</span></h2>
+            <p class="text-xs text-slate-400">Filter by garage or view all user vehicles</p>
+          </div>
+          <select id="garageFilter" onchange="filterGarages(this.value)" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200">
+            <option value="ALL">All Other Garages ({{ unique_garages | length }})</option>
+            {% for g in unique_garages %}
+            <option value="{{ g }}">{{ g }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div id="otherGaragesGrid" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {% for item in other_rigs %}
+          {% set v = item.vehicle %}
+          <a href="/?vehicle_id={{ v.id }}" data-garage="{{ v.garage_name }}" class="other-rig-card block rounded-2xl p-5 transition space-y-3 {% if item.overdue > 0 %}bg-rose-950/35 border-2 border-rose-500 shadow-lg shadow-rose-950/40 hover:border-rose-400{% elif item.due_soon > 0 %}bg-amber-950/30 border-2 border-amber-400 shadow-lg shadow-amber-950/30 hover:border-amber-300{% else %}bg-slate-900/70 border border-slate-800 hover:border-sky-500/60{% endif %}">
+            <div class="flex justify-between items-start gap-2">
+              <div>
+                <div class="text-[11px] font-semibold text-sky-400 uppercase tracking-wide">{{ v.garage_name }}</div>
+                <h3 class="text-lg font-bold text-slate-100">{{ v.name }}</h3>
+                <p class="text-xs text-slate-400">{{ v.year or '' }} {{ v.make }} {{ v.model }}</p>
+              </div>
+              <span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-amber-400">{{ v.fuel_type }}</span>
+            </div>
+            <div class="flex items-baseline justify-between pt-2 border-t border-slate-800/80">
+              <div><div class="text-[11px] text-slate-500 uppercase">Odometer</div><div class="text-lg font-mono font-bold text-amber-400">{{ "{:,}".format(v.odometer or 0) }} mi</div></div>
+              <div class="text-right"><div class="text-[11px] text-slate-500 uppercase">Tracked Spend</div><div class="text-sm font-semibold text-slate-300">${{ "{:,.2f}".format(item.total_spent) }}</div></div>
+            </div>
+            <div class="flex flex-wrap gap-2 pt-1">
+              {% if item.overdue > 0 %}<span class="animate-pulse px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-600 text-white">{{ item.overdue }} Overdue</span>{% endif %}
+              {% if item.due_soon > 0 %}<span class="animate-pulse px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-400 text-slate-950">{{ item.due_soon }} Due Soon</span>{% endif %}
+              {% if item.overdue == 0 and item.due_soon == 0 %}<span class="px-2 py-0.5 text-xs rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">All Caught Up</span>{% endif %}
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>      {% endif %}
+
+      {% if archived_summary %}
+      <details class="pt-4 border-t border-slate-800">
+        <summary class="cursor-pointer text-sm font-semibold text-slate-400 hover:text-slate-200">
+          📦 Archived Rigs ({{ archived_summary | length }}) — Click to view or restore
+        </summary>
+        <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+          {% for item in archived_summary %}
+          {% set v = item.vehicle %}
+          <div class="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div>
+              <a href="/?vehicle_id={{ v.id }}" class="font-bold text-slate-300 hover:text-amber-400">{{ v.name }}</a>
+              <div class="text-xs text-slate-500">{{ v.year or '' }} {{ v.make }} {{ v.model }} • {{ "{:,}".format(v.odometer or 0) }} mi</div>
+              {% if v.user_id != user.id %}<div class="text-[11px] text-sky-400">{{ v.garage_name }}</div>{% endif %}
+            </div>
+            <form method="post" action="/vehicles/{{ v.id }}/archive">
+              <button class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-400 font-semibold">Restore</button>
+            </form>
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap justify-between items-center gap-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            {% if user.is_admin or active_vehicle.user_id == user.id %}
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/star">
+              <input type="hidden" name="next_url" value="/?vehicle_id={{ active_vehicle.id }}" />
+              <button type="submit" title="{{ 'Unstar vehicle' if active_vehicle.is_starred else 'Star vehicle to pin to top' }}" class="text-2xl leading-none {{ 'text-amber-400' if active_vehicle.is_starred else 'text-slate-600 hover:text-amber-400' }}">{{ "★" if active_vehicle.is_starred else "☆" }}</button>
+            </form>
+            {% endif %}
+            <h1 class="text-2xl font-bold">{{ active_vehicle.name }}</h1>
+            <span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-amber-400">{{ active_vehicle.fuel_type }}</span>
+            {% if active_vehicle.requires_def %}<span class="px-2 py-0.5 text-xs rounded bg-blue-950 text-blue-300 border border-blue-800">DEF Equipped</span>{% endif %}
+            {% if active_vehicle.is_archived %}
+            <span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-slate-400 border border-slate-700">Archived</span>
+            {% if user.is_admin or active_vehicle.user_id == user.id %}
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/archive" class="inline">
+              <button class="px-2.5 py-0.5 text-xs rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 font-semibold">Restore Rig</button>
+            </form>
+            {% endif %}
+            {% endif %}
+            {% if user.is_admin or active_vehicle.user_id == user.id %}
+            <button type="button" onclick="openModal('editVehicleModal')" class="px-2.5 py-0.5 text-xs rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300">&#9998; Edit Rig</button>
+            {% endif %}
+          </div>
+          <p class="text-sm text-slate-400">{{ active_vehicle.year or '' }} {{ active_vehicle.make }} {{ active_vehicle.model }} {% if active_vehicle.vin %}&bull; VIN: {{ active_vehicle.vin }}{% endif %}</p>
+        </div>
+        <div class="text-right space-y-1">
+          <div class="text-xs text-slate-400 uppercase">Current Odometer</div>
+          <div class="text-2xl font-mono font-bold text-amber-400">{{ "{:,}".format(active_vehicle.odometer or 0) }} mi</div>
+          {% if user.is_admin or active_vehicle.user_id == user.id %}
+          <button type="button" onclick="openModal('odoModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300 font-semibold">📟 Update Mileage</button>
+          {% endif %}
+        </div>
+      </div>
+
+      <div id="odoCheckinBanner" data-days="{{ active_vehicle.odo_remind_days or '' }}" data-last="{{ active_vehicle.last_odo_date or '' }}" class="hidden p-3 rounded-xl bg-amber-950/60 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs text-amber-200"><span class="animate-pulse inline-block px-2 py-0.5 mr-1.5 text-[10px] font-extrabold uppercase rounded-full bg-amber-400 text-slate-950">Mileage Check-In</span><span id="odoCheckinText"></span></div>
+        <button type="button" onclick="openModal('odoModal')" class="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs">Update Now</button>
+      </div>
+      <div class="grid grid-cols-2 {% if active_vehicle.requires_def %}sm:grid-cols-3 lg:grid-cols-5{% else %}sm:grid-cols-4{% endif %} gap-3 pt-3 border-t border-slate-800/80">
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400 uppercase">Avg Fuel Economy</div>
+          <div class="text-lg font-mono font-bold text-amber-400">{{ "%.1f MPG"|format(stats.avg_mpg) if stats.avg_mpg else "—" }}</div>
+        </div>
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400 uppercase">Last Fill-Up</div>
+          <div class="text-lg font-mono font-bold text-emerald-400">{{ "%.1f MPG"|format(stats.last_mpg) if stats.last_mpg else "—" }}</div>
+        </div>
+        {% if active_vehicle.requires_def %}
+        <div class="bg-slate-950/60 border border-blue-900/50 rounded-xl p-3">
+          <div class="text-[11px] text-blue-300 uppercase">DEF Usage</div>
+          <div class="text-lg font-mono font-bold text-blue-400">{{ "%.1f gal"|format(stats.def_gal) }}</div>
+          <div class="text-[11px] text-slate-400">{% if stats.miles_per_def %}{{ "{:,.0f}".format(stats.miles_per_def) }} mi/gal &bull; {% endif %}${{ "%.2f"|format(stats.def_cost) }}</div>
+        </div>
+        {% endif %}
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400 uppercase">Total Tracked Spend</div>
+          <div class="text-lg font-mono font-bold text-slate-100">${{ "{:,.2f}".format(stats.total_spend) }}</div>
+        </div>
+        <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+          <div class="text-[11px] text-slate-400 uppercase">Operating Cost / Mi</div>
+          <div class="text-lg font-mono font-bold text-sky-400">{{ "$%.2f / mi"|format(stats.cost_per_mile) if stats.cost_per_mile else "—" }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dedicated Quick-Log Action Bar -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 grid grid-cols-2 {% if ai_enabled %}sm:grid-cols-5{% else %}sm:grid-cols-4{% endif %} gap-3">
+      {% if ai_enabled %}
+      <button type="button" onclick="openModal('aiScanModal')" class="col-span-2 sm:col-span-1 w-full py-2.5 px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm flex items-center justify-center gap-1.5">📷 AI Scan</button>
+      {% endif %}
+      <button type="button" onclick="openModal('fuelModal')" class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-1.5">⛽ + Fuel{% if active_vehicle.requires_def %} / DEF{% endif %}</button>
+      <button type="button" onclick="openNewService()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-1.5">🔧 + Service</button>
+      <button type="button" onclick="openModal('repairModal')" class="w-full py-2.5 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-1.5">🛠️ + Repair</button>
+      <button type="button" onclick="openModal('reminderModal')" class="w-full py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-1.5">⏰ + Interval / Spec</button>
+    </div>
+    {% set can_edit = user.is_admin or active_vehicle.user_id == user.id %}
+    {% set active_rems = reminders | selectattr("show_reminder") | list %}
+    {% set ref_specs = reminders | rejectattr("show_reminder") | list %}
+    {% if active_rems %}
+    <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-bold text-lg text-sky-400">Maintenance Reminders &amp; Intervals</h2>
+        <span class="text-xs text-slate-400">Click <strong>Log Service</strong> to pre-fill parts &amp; reset interval</span>
+      </div>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {% for r in active_rems %}
+        {% set due_odo = (r.last_done_odometer + r.interval_miles) if (r.interval_miles and r.last_done_odometer is not none) else None %}
+        {% set remaining = due_odo - (active_vehicle.odometer or 0) if due_odo else None %}
+        <div class="p-3.5 rounded-xl flex flex-col justify-between gap-2 transition {% if remaining is not none and remaining <= 0 %}bg-rose-950/60 border-2 border-rose-500 shadow-lg shadow-rose-950/50{% elif remaining is not none and remaining <= 500 %}bg-amber-950/50 border-2 border-amber-400 shadow-lg shadow-amber-950/40{% else %}bg-slate-800/70 border border-slate-700{% endif %}">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-slate-100">{{ r.title }}</span>
+                {% if remaining is not none and remaining <= 0 %}
+                <span class="animate-pulse px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-rose-600 text-white">Overdue</span>
+                {% elif remaining is not none and remaining <= 500 %}
+                <span class="animate-pulse px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider rounded-full bg-amber-400 text-slate-950">Due Soon</span>
+                {% endif %}
+              </div>
+              <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-900/90 text-slate-400 shrink-0">{{ r.category }}</span>
+            </div>
+            {% if due_odo %}<div class="text-xs text-slate-300 mt-1">Due at {{ "{:,}".format(due_odo) }} mi ({{ "{:,}".format(remaining) }} mi left)</div>{% elif r.interval_miles %}<div class="text-xs text-slate-400 mt-1">Every {{ "{:,}".format(r.interval_miles) }} mi (Not logged yet)</div>{% endif %}
+            {% if r.interval_months %}<div class="text-xs text-slate-400">Every {{ r.interval_months }} mos (Last: {{ r.last_done_date }})</div>{% endif %}
+            {% if r.default_parts %}<div class="text-xs text-amber-300/90 mt-1.5 bg-slate-900/80 px-2 py-1 rounded border border-slate-700/70">Specs: {{ r.default_parts }}</div>{% endif %}
+          </div>
+          {% if can_edit %}
+          <div class="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-700/50">
+            <button type="button" onclick='openPrefilledService({{ {"id": r.id, "title": r.title, "category": r.category, "parts": r.default_parts or ""}|tojson }})' class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-xs font-semibold">Log Service</button>
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/reminders/{{ r.id }}/done" onsubmit="return confirm('Reset {{ r.title }} interval to today ({{ today }}) at {{ "{:,}".format(active_vehicle.odometer or 0) }} mi without adding a service log?')" title="Mark Done without new log">
+              <button class="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs">&#10003; Reset</button>
+            </form>
+            <button type="button" onclick='openEditReminder({{ {"id": r.id, "title": r.title, "category": r.category, "default_parts": r.default_parts or "", "interval_miles": r.interval_miles or "", "interval_months": r.interval_months or "", "last_done_odometer": r.last_done_odometer if r.last_done_odometer is not none else "", "last_done_date": r.last_done_date or "", "show_reminder": r.show_reminder}|tojson }})' class="px-1.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs" title="Edit Interval / Spec">&#9998;</button>
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/reminders/{{ r.id }}/delete" onsubmit="return confirm('Delete this interval?')">
+              <button class="px-1.5 py-1 rounded bg-slate-700 hover:bg-rose-600 text-slate-300 hover:text-white text-xs">&#10005;</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if ref_specs %}
+    <details class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <summary class="cursor-pointer text-sm font-semibold text-slate-300 hover:text-amber-400">
+        Saved Vehicle Fluid &amp; Part Specs ({{ ref_specs | length }}) — Click to view
+      </summary>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
+        {% for r in ref_specs %}
+        <div class="p-3 rounded-lg bg-slate-800/60 border border-slate-700 flex justify-between items-start gap-2">
+          <div>
+            <div class="font-semibold text-sm">{{ r.title }} <span class="text-xs text-slate-400">({{ r.category }})</span></div>
+            {% if r.default_parts %}<div class="text-xs text-amber-300 mt-1">{{ r.default_parts }}</div>{% endif %}
+            {% if r.interval_miles or r.interval_months %}<div class="text-[11px] text-slate-400 mt-0.5">Cycle: {{ r.interval_miles ~ " mi" if r.interval_miles else "" }} {{ r.interval_months ~ " mos" if r.interval_months else "" }}</div>{% endif %}
+          </div>
+          {% if can_edit %}
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick='openPrefilledService({{ {"id": r.id, "title": r.title, "category": r.category, "parts": r.default_parts or ""}|tojson }})' class="px-2 py-1 rounded bg-emerald-600/80 hover:bg-emerald-500 text-white text-xs">Log</button>
+            <button type="button" onclick='openEditReminder({{ {"id": r.id, "title": r.title, "category": r.category, "default_parts": r.default_parts or "", "interval_miles": r.interval_miles or "", "interval_months": r.interval_months or "", "last_done_odometer": r.last_done_odometer if r.last_done_odometer is not none else "", "last_done_date": r.last_done_date or "", "show_reminder": r.show_reminder}|tojson }})' class="px-1.5 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs" title="Edit Spec">&#9998;</button>
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/reminders/{{ r.id }}/delete" onsubmit="return confirm('Delete spec?')"><button class="px-1.5 py-1 rounded bg-slate-700 hover:bg-rose-600 text-xs">&#10005;</button></form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    <!-- Odometer Check-In History -->
+    {% if odometer_logs %}
+    <details class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <summary class="cursor-pointer text-sm font-bold text-amber-400">
+        Odometer Check-In Log ({{ odometer_logs | length }}) &mdash; Click to view, edit, or delete entries
+      </summary>
+      <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-3">
+        {% for o in odometer_logs %}
+        <div class="p-2.5 rounded-lg bg-slate-800/70 border border-slate-700/80 flex justify-between items-start gap-2 text-xs">
+          <div>
+            <div class="font-mono font-bold text-amber-300 text-sm">{{ "{:,}".format(o.odometer) }} mi</div>
+            <div class="text-slate-400">{{ o.date }} &bull; <span class="text-slate-300">{{ o.source or "Manual" }}</span></div>
+            {% if o.notes %}<div class="text-slate-400 italic mt-0.5">{{ o.notes }}</div>{% endif %}
+          </div>
+          {% if can_edit %}
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick='openEditLog("odometer", {{ o.id }}, {{ {"date": o.date, "odometer": o.odometer, "notes": o.notes or ""}|tojson }})' class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600" title="Edit Mileage">&#9998;</button>
+            <form method="post" action="/vehicles/{{ active_vehicle.id }}/odometer/{{ o.id }}/delete" onsubmit="return confirm('Delete this mileage entry? Vehicle odometer will recalculate automatically.')">
+              <button class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-600" title="Delete">&#10005;</button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h3 class="font-bold text-amber-400 mb-3">Fuel{% if active_vehicle.requires_def %} &amp; DEF{% endif %} History</h3>
+        <div class="space-y-2 text-sm">
+          {% for f in fuel_logs[:15] %}
+          <div class="p-2.5 rounded bg-slate-800/60 flex justify-between items-start gap-2">
+            <div><div class="font-medium">{{ f.date }} &bull; {{ "{:,}".format(f.odometer) }} mi</div><div class="text-xs text-slate-400">{{ f.gallons }} gal (${{ "%.2f"|format(f.total_cost or 0) }}){% if f.def_gallons %} &bull; DEF: {{ f.def_gallons }} gal{% endif %}</div>{% if f.attachment_path %}<a href="/uploads/{{ f.attachment_path }}" target="_blank" class="text-xs text-amber-400 underline">Receipt</a>{% endif %}</div>
+            {% if can_edit %}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick='openEditLog("fuel", {{ f.id }}, {{ {"date": f.date, "odometer": f.odometer, "gallons": f.gallons, "total_cost": f.total_cost or "", "def_gallons": f.def_gallons or 0, "def_cost": f.def_cost or 0, "notes": f.notes or ""}|tojson }})' class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-xs">&#9998;</button>
+              <form method="post" action="/vehicles/{{ active_vehicle.id }}/fuel/{{ f.id }}/delete" onsubmit="return confirm('Delete record?')"><button class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-600 text-xs">&#10005;</button></form>
+            </div>
+            {% endif %}
+          </div>
+          {% else %}<p class="text-xs text-slate-500">No fuel logs yet.</p>{% endfor %}
+        </div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h3 class="font-bold text-emerald-400 mb-3">Service Records</h3>
+        <div class="space-y-2 text-sm">
+          {% for s in service_records[:15] %}
+          <div class="p-2.5 rounded bg-slate-800/60 flex justify-between items-start gap-2">
+            <div><div class="font-medium">{{ s.title }} <span class="text-xs text-emerald-400">({{ s.category }})</span></div><div class="text-xs text-slate-400">{{ s.date }} &bull; {{ "{:,}".format(s.odometer) }} mi &bull; ${{ "%.2f"|format(s.cost or 0) }}</div>{% if s.parts_used %}<div class="text-xs text-slate-300 mt-0.5">Parts: {{ s.parts_used }}</div>{% endif %}{% if s.attachment_path %}<a href="/uploads/{{ s.attachment_path }}" target="_blank" class="text-xs text-emerald-400 underline">Receipt</a>{% endif %}</div>
+            {% if can_edit %}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick='openEditLog("service", {{ s.id }}, {{ {"date": s.date, "odometer": s.odometer, "category": s.category, "title": s.title, "parts_used": s.parts_used or "", "cost": s.cost or 0, "notes": s.notes or ""}|tojson }})' class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-xs">&#9998;</button>
+              <form method="post" action="/vehicles/{{ active_vehicle.id }}/service/{{ s.id }}/delete" onsubmit="return confirm('Delete record?')"><button class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-600 text-xs">&#10005;</button></form>
+            </div>
+            {% endif %}
+          </div>
+          {% else %}<p class="text-xs text-slate-500">No service records yet.</p>{% endfor %}
+        </div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <h3 class="font-bold text-rose-400 mb-3">Repairs</h3>
+        <div class="space-y-2 text-sm">
+          {% for rep in repairs[:15] %}
+          <div class="p-2.5 rounded bg-slate-800/60 flex justify-between items-start gap-2">
+            <div>
+              <div class="font-medium">{{ rep.issue }} {% if rep.category %}<span class="text-xs text-rose-400">({{ rep.category }})</span>{% endif %}</div>
+              <div class="text-xs text-slate-400">{{ rep.date }} &bull; {{ "{:,}".format(rep.odometer) }} mi &bull; ${{ "%.2f"|format(rep.cost or 0) }} {% if rep.shop_or_diy %}&bull; {{ rep.shop_or_diy }}{% endif %}</div>
+              {% if rep.symptom %}<div class="text-xs text-slate-300 mt-0.5"><span class="text-slate-400">Symptom:</span> {{ rep.symptom }}</div>{% endif %}
+              {% if rep.repair_action %}<div class="text-xs text-emerald-300/90 mt-0.5"><span class="text-slate-400">Action:</span> {{ rep.repair_action }}</div>{% endif %}
+              {% if rep.parts_replaced %}<div class="text-xs text-slate-300 mt-0.5"><span class="text-slate-400">Parts:</span> {{ rep.parts_replaced }}</div>{% endif %}
+              {% if rep.notes %}<div class="text-[11px] text-slate-400 italic mt-0.5">{{ rep.notes }}</div>{% endif %}
+              {% if rep.attachment_path %}<a href="/uploads/{{ rep.attachment_path }}" target="_blank" class="text-xs text-rose-400 underline">Photo / Receipt</a>{% endif %}
+            </div>
+            {% if can_edit %}
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick='openEditLog("repairs", {{ rep.id }}, {{ {"date": rep.date, "odometer": rep.odometer, "category": rep.category or "General", "symptom": rep.symptom or "", "issue": rep.issue, "repair_action": rep.repair_action or "", "parts_replaced": rep.parts_replaced or "", "cost": rep.cost or 0, "shop_or_diy": rep.shop_or_diy or "DIY", "notes": rep.notes or ""}|tojson }})' class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-xs">&#9998;</button>
+              <form method="post" action="/vehicles/{{ active_vehicle.id }}/repairs/{{ rep.id }}/delete" onsubmit="return confirm('Delete record?')"><button class="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-rose-600 text-xs">&#10005;</button></form>
+            </div>
+            {% endif %}
+          </div>
+          {% else %}<p class="text-xs text-slate-500">No repairs logged yet.</p>{% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </main>
+  <div id="addVehicleModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form method="post" action="/vehicles" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-amber-400">Add Vehicle to Garage</h2><button type="button" onclick="document.getElementById('addVehicleModal').classList.add('hidden')" class="text-slate-400">✕</button></div>
+      <input name="name" placeholder="Nickname (e.g. Duramax, Daily Civic)" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <p class="text-[11px] text-slate-400">Rigs are sorted alphabetically by Name (with ★ starred rigs pinned first).</p>
+      <div class="grid grid-cols-3 gap-2"><input type="number" name="year" placeholder="Year" class="bg-slate-800 rounded px-3 py-2 text-sm" /><input name="make" placeholder="Make" class="bg-slate-800 rounded px-3 py-2 text-sm" /><input name="model" placeholder="Model" class="bg-slate-800 rounded px-3 py-2 text-sm" /></div>
+      <input name="vin" placeholder="VIN (Optional)" class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <input type="number" name="odometer" placeholder="Current Odometer" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <select name="fuel_type" class="w-full bg-slate-800 rounded px-3 py-2 text-sm"><option>Gasoline</option><option>Diesel</option><option>Hybrid</option><option>Electric</option></select>
+      <label class="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" name="requires_def" value="1" class="rounded bg-slate-800" />Requires DEF (Diesel Exhaust Fluid)</label>
+      <button class="w-full py-2.5 rounded-lg bg-amber-500 text-slate-950 font-semibold">Save Rig</button>
+    </form>
+  </div>
+  <div id="apiModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-lg space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-amber-400">AI Assistant &amp; Mobile Shortcut API</h2><button type="button" onclick="document.getElementById('apiModal').classList.add('hidden')" class="text-slate-400">✕</button></div>
+      <p class="text-xs text-slate-400">Use this Bearer token in Apple Shortcuts, Tasker, or curl to POST fuel pump / receipt photos to <code>/api/ai-log</code>:</p>
+      <input readonly value="{{ user.api_key }}" onclick="this.select()" class="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-xs font-mono text-amber-300" />
+    </div>
+  </div>
+  <footer class="text-center text-xs text-slate-500 py-6">
+    DripTray v{{ version | default("0.1.0") }} • Open-Source under <a href="/license" target="_blank" class="text-amber-400/80 hover:underline">GNU GPLv3</a>
+  </footer>
+  {% if active_vehicle %}
+  <!-- AI Vision Multi-Photo Scanner Modal -->
+  <div id="aiScanModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form id="aiScanForm" onsubmit="runAiScan(event)" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-bold text-indigo-400">📷 AI Vision Receipt &amp; Pump Scan</h2>
+        <button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button>
+      </div>
+      <p class="text-xs text-slate-400">Snap or upload a fuel pump screen, service receipt, or repair invoice. Optionally add a 2nd photo of your dash odometer.</p>
+      <div>
+        <label class="block text-xs text-slate-300 mb-1">Photo 1: Pump Screen / Receipt (Required)</label>
+        <div class="flex gap-2 items-center">
+          <button type="button" onclick="snapCameraTo('aiPhoto1', 'aiPhoto1Lbl')" class="px-3 py-2 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">📸 Camera</button>
+          <label class="flex-1 cursor-pointer px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 truncate text-center" id="aiPhoto1Lbl">🖼️ Choose File...</label>
+          <input type="file" id="aiPhoto1" accept="image/*" onchange="updateFileLabel(this, 'aiPhoto1Lbl')" class="hidden" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-300 mb-1">Photo 2: Dash Odometer (Optional)</label>
+        <div class="flex gap-2 items-center">
+          <button type="button" onclick="snapCameraTo('aiPhoto2', 'aiPhoto2Lbl')" class="px-3 py-2 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0">📸 Camera</button>
+          <label class="flex-1 cursor-pointer px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 truncate text-center" id="aiPhoto2Lbl">🖼️ Choose File...</label>
+          <input type="file" id="aiPhoto2" accept="image/*" onchange="updateFileLabel(this, 'aiPhoto2Lbl')" class="hidden" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Optional Note / Context</label>
+        <input type="text" id="aiScanNote" placeholder="e.g. Diesel + DEF fill-up or Oil change" class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      </div>
+      <div id="aiScanErr" class="hidden text-xs text-rose-400 bg-rose-950/60 border border-rose-800 rounded-lg p-2.5"></div>
+      <button type="submit" id="aiScanBtn" class="w-full py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-sm">Scan &amp; Pre-Fill Form</button>
+    </form>
+  </div>
+
+  <!-- Fuel Modal -->
+  <div id="fuelModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form onsubmit="return validateFuelForm(this)" method="post" action="/vehicles/{{ active_vehicle.id }}/fuel" enctype="multipart/form-data" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-amber-400">⛽ Log Fuel{% if active_vehicle.requires_def %} &amp; DEF{% endif %}</h2><button type="button" onclick="closeModals()" class="text-slate-400">✕</button></div>
+      <input type="date" name="log_date" value="{{ today }}" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <input type="number" name="odometer" placeholder="Odometer ({{ active_vehicle.odometer }})" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.001" name="gallons" placeholder="Fuel Gal" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+        <input type="number" step="0.01" name="total_cost" placeholder="Total $" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+      </div>
+      {% if active_vehicle.requires_def %}
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.01" name="def_gallons" placeholder="DEF Gal" class="bg-slate-800 border border-blue-900/50 rounded px-3 py-2 text-sm" />
+        <input type="number" step="0.01" name="def_cost" placeholder="DEF $" class="bg-slate-800 border border-blue-900/50 rounded px-3 py-2 text-sm" />
+      </div>
+      {% endif %}
+      <input type="file" name="photo" accept="image/*" capture="environment" class="w-full text-xs text-slate-400" />
+      <button class="w-full py-2.5 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm">Save Fill-Up</button>
+    </form>
+  </div>
+
+  <!-- Service Modal -->
+  <div id="serviceModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form method="post" action="/vehicles/{{ active_vehicle.id }}/service" enctype="multipart/form-data" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-emerald-400">🔧 Log Service</h2><button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button></div>
+      <input type="hidden" name="reminder_id" id="srvReminderId" value="" />
+      <div id="srvLockedBadge" class="hidden p-2.5 rounded-lg bg-emerald-950/70 border border-emerald-800/70 text-xs text-emerald-200"></div>
+      <input type="date" name="log_date" value="{{ today }}" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <input type="number" name="odometer" value="" placeholder="Odometer (last: {{ active_vehicle.odometer or 0 }})" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <div id="srvCatWrap">
+        <select name="category" id="srvCategory" onchange="updateCategoryHints(this.value, 'srv')" class="w-full bg-slate-800 rounded px-3 py-2 text-sm">
+          <option>Oil &amp; Filter</option><option>Filters (Air/Cabin/Fuel)</option><option>Transmission</option><option>Brakes / Rotors / Pads</option><option>Transfer Case / Diffs</option><option>Tires / Alignment</option><option>Coolant / Fluids</option><option>Other Maintenance</option>
+        </select>
+      </div>
+      <input name="title" id="srvTitle" placeholder="Title (e.g. Oil &amp; Filter Change)" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <textarea name="parts_used" id="srvParts" rows="2" placeholder="Fluids &amp; Part Numbers (e.g. 12 qts 5W-40, LF16035)" class="w-full bg-slate-800 rounded px-3 py-2 text-sm"></textarea>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" step="0.01" name="cost" placeholder="Cost $" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+        <select name="shop_or_diy" class="bg-slate-800 rounded px-3 py-2 text-sm"><option>DIY</option><option>Shop</option></select>
+      </div>
+      <input type="file" name="photo" accept="image/*" class="w-full text-xs text-slate-400" />
+      <button class="w-full py-2.5 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-sm">Save Service</button>
+    </form>
+  </div>
+
+  <!-- Repair Modal -->
+  <div id="repairModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50 overflow-y-auto">
+    <form method="post" action="/vehicles/{{ active_vehicle.id }}/repairs" enctype="multipart/form-data" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-2.5 my-auto">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-rose-400">🛠️ Log Repair</h2><button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-xs text-slate-400 mb-1">Date</label><input type="date" name="log_date" value="{{ today }}" required class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+        <div><label class="block text-xs text-slate-400 mb-1">Odometer (mi)</label><input type="number" name="odometer" value="" placeholder="Last: {{ active_vehicle.odometer or 0 }}" required class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+      </div>
+      <div><label class="block text-xs text-slate-400 mb-1">Vehicle System</label>
+        <select name="category" id="repCategory" onchange="updateRepairHints(this.value)" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm">
+          <option>Engine / Fuel</option><option>Transmission / Drivetrain</option><option>Brakes</option><option>Suspension / Steering</option><option>Electrical / Sensors</option><option>Cooling / HVAC</option><option>Exhaust / Emissions</option><option>Body / Hardware</option>
+        </select>
+      </div>
+      <div><label class="block text-xs text-slate-400 mb-1">Reported Issue / What's Happening</label><textarea name="symptom" id="repSymptom" rows="2" placeholder="e.g. Hard start warm, low rail pressure code P0087" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"></textarea></div>
+      <div><label class="block text-xs text-slate-400 mb-1">What Broke / Diagnosis</label><input name="issue" id="repIssue" placeholder="e.g. Failed fuel rail pressure sensor" required class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+      <div><label class="block text-xs text-slate-400 mb-1">What Was Done / Repair Action</label><textarea name="repair_action" id="repAction" rows="2" placeholder="e.g. Replaced sensor, cleared codes &amp; test drove" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"></textarea></div>
+      <div><label class="block text-xs text-slate-400 mb-1">Parts Replaced &amp; Part Numbers</label><textarea name="parts_replaced" id="repParts" rows="2" placeholder="e.g. Bosch Fuel Rail Sensor 0281006325" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"></textarea></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-xs text-slate-400 mb-1">Total Cost ($)</label><input type="number" step="0.01" name="cost" placeholder="0.00" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+        <div><label class="block text-xs text-slate-400 mb-1">Performed By</label><select name="shop_or_diy" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"><option>DIY</option><option>Shop</option></select></div>
+      </div>
+      <div><label class="block text-xs text-slate-400 mb-1">Warranty / Repair Notes</label><textarea name="notes" rows="2" placeholder="e.g. Lifetime part warranty at O'Reilly" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"></textarea></div>
+      <div><label class="block text-xs text-slate-400 mb-1">Photo / Receipt</label><input type="file" name="photo" accept="image/*" class="w-full text-xs text-slate-400" /></div>
+      <button class="w-full py-2.5 rounded-lg bg-rose-500 text-slate-950 font-semibold text-sm">Save Repair</button>
+    </form>
+  </div>
+
+  <!-- Maintenance Interval / Vehicle Spec Modal -->
+  <div id="reminderModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form method="post" action="/vehicles/{{ active_vehicle.id }}/reminders" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-sky-400">⏰ Maintenance Interval / Spec</h2><button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button></div>
+      <select name="category" id="remCategory" onchange="updateCategoryHints(this.value, 'rem')" class="w-full bg-slate-800 rounded px-3 py-2 text-sm">
+        <option>Oil &amp; Filter</option><option>Filters (Air/Cabin/Fuel)</option><option>Transmission</option><option>Brakes / Rotors / Pads</option><option>Transfer Case / Diffs</option><option>Tires / Alignment</option><option>Coolant / Fluids</option><option>Other Maintenance</option>
+      </select>
+      <input name="title" id="remTitle" placeholder="e.g. Engine Oil &amp; Filter Change" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <textarea name="default_parts" id="remParts" rows="2" placeholder="e.g. 12 qts 5W-40 Full Synthetic, Filter LF16035" class="w-full bg-slate-800 rounded px-3 py-2 text-sm"></textarea>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" name="interval_miles" placeholder="Every X miles (e.g. 5000)" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+        <input type="number" name="interval_months" placeholder="Every X mos (e.g. 6)" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <input type="number" name="last_done_odometer" placeholder="Last done odometer (optional)" value="" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+        <input type="date" name="last_done_date" value="{{ today }}" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+      </div>
+      <label class="flex items-center gap-2 text-sm text-slate-300">
+        <input type="checkbox" name="show_reminder" value="1" checked class="rounded bg-slate-800" />
+        Show reminder countdown alert on dashboard
+      </label>
+      <button class="w-full py-2.5 rounded-lg bg-sky-500 text-slate-950 font-semibold text-sm">Save Interval / Spec</button>
+    </form>
+  </div>
+
+  <!-- Edit Vehicle Modal -->
+  <div id="editVehicleModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-4">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-bold text-amber-400">Edit Vehicle</h2>
+        <button type="button" onclick="closeModals()" class="text-slate-400">✕</button>
+      </div>
+      <form method="post" action="/vehicles/{{ active_vehicle.id }}/edit" class="space-y-3">
+        <input name="name" value="{{ active_vehicle.name }}" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+      <p class="text-[11px] text-slate-400">Rigs are sorted alphabetically by Name (with ★ starred rigs pinned first).</p>
+        <div class="grid grid-cols-3 gap-2">
+          <input type="number" name="year" value="{{ active_vehicle.year or '' }}" placeholder="Year" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+          <input name="make" value="{{ active_vehicle.make or '' }}" placeholder="Make" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+          <input name="model" value="{{ active_vehicle.model or '' }}" placeholder="Model" class="bg-slate-800 rounded px-3 py-2 text-sm" />
+        </div>
+        <input name="vin" value="{{ active_vehicle.vin or '' }}" placeholder="VIN" class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+        <input type="number" name="odometer" value="{{ active_vehicle.odometer or 0 }}" required class="w-full bg-slate-800 rounded px-3 py-2 text-sm" />
+        <select name="fuel_type" class="w-full bg-slate-800 rounded px-3 py-2 text-sm">
+          {% for ft in ["Gasoline", "Diesel", "Hybrid", "Electric"] %}
+          <option {% if active_vehicle.fuel_type == ft %}selected{% endif %}>{{ ft }}</option>
+          {% endfor %}
+        </select>
+        <label class="flex items-center gap-2 text-sm text-slate-300">
+          <input type="checkbox" name="requires_def" value="1" {% if active_vehicle.requires_def %}checked{% endif %} class="rounded bg-slate-800" />
+          Requires DEF (Diesel Exhaust Fluid)
+        </label>
+        <button class="w-full py-2.5 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm">Save Changes</button>
+      </form>
+      {% if user.is_admin and all_users | length > 1 %}
+      <form method="post" action="/vehicles/{{ active_vehicle.id }}/transfer" onsubmit="return confirm('Transfer {{ active_vehicle.name }} to the selected user?')" class="pt-3 border-t border-slate-800 flex items-center gap-2">
+        <select name="new_user_id" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs">
+          {% for u in all_users %}
+          <option value="{{ u.id }}" {% if u.id == active_vehicle.user_id %}selected{% endif %}>
+            {{ u.username }} — {{ u.garage_name or 'Garage' }}{% if not u.is_active %} (Inactive){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <button class="px-3 py-1.5 rounded-lg bg-sky-950 hover:bg-sky-900 border border-sky-800 text-xs text-sky-300 font-semibold">Transfer Rig</button>
+      </form>
+      {% endif %}
+      <div class="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+        <form method="post" action="/vehicles/{{ active_vehicle.id }}/archive">
+          <button class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">
+            {{ "Restore Rig" if active_vehicle.is_archived else "📦 Archive Rig" }}
+          </button>
+        </form>
+        {% if user.is_admin %}
+        <form method="post" action="/vehicles/{{ active_vehicle.id }}/delete" onsubmit="return confirm('PERMANENTLY delete {{ active_vehicle.name }} and all its fuel/service history? This cannot be undone.')">
+          <button class="px-3 py-1.5 rounded-lg bg-rose-950 hover:bg-rose-900 border border-rose-800 text-xs text-rose-300">Delete Permanently</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  {% if active_vehicle %}
+  <div id="editLogModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form id="editLogForm" onsubmit="return validateFuelForm(this)" method="post" enctype="multipart/form-data" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-3">
+      <div class="flex justify-between items-center"><h2 id="editLogTitle" class="text-lg font-bold text-amber-400">Edit Entry</h2><button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button></div>
+      <div id="editLogFields" class="space-y-2.5"></div>
+      <button class="w-full py-2.5 rounded-lg bg-amber-500 text-slate-950 font-semibold text-sm">Save Changes</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if active_vehicle %}
+  <div id="editReminderModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <form id="editReminderForm" method="post" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-2.5">
+      <div class="flex justify-between items-center"><h2 class="text-lg font-bold text-sky-400">Edit Interval / Spec</h2><button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button></div>
+      <div><label class="block text-xs text-slate-400 mb-1">Category</label>
+        <select name="category" id="editRemCategory" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm">
+          <option>Oil &amp; Filter</option><option>Filters (Air/Cabin/Fuel)</option><option>Transmission</option><option>Brakes / Rotors / Pads</option><option>Transfer Case / Diffs</option><option>Tires / Alignment</option><option>Coolant / Fluids</option><option>Other Maintenance</option>
+        </select>
+      </div>
+      <div><label class="block text-xs text-slate-400 mb-1">Service Name</label><input name="title" id="editRemTitle" required class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+      <div><label class="block text-xs text-slate-400 mb-1">Fluid Capacity &amp; Part Numbers</label><textarea name="default_parts" id="editRemParts" rows="2" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm"></textarea></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-xs text-slate-400 mb-1">Interval Miles</label><input type="number" name="interval_miles" id="editRemMiles" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+        <div><label class="block text-xs text-slate-400 mb-1">Interval Months</label><input type="number" name="interval_months" id="editRemMonths" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="block text-xs text-slate-400 mb-1">Last Done Odometer</label><input type="number" name="last_done_odometer" id="editRemLastOdo" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+        <div><label class="block text-xs text-slate-400 mb-1">Last Done Date</label><input type="date" name="last_done_date" id="editRemLastDate" class="w-full bg-slate-800 rounded px-3 py-1.5 text-sm" /></div>
+      </div>
+      <label class="flex items-center gap-2 text-sm text-slate-300 pt-1">
+        <input type="checkbox" name="show_reminder" id="editRemShow" value="1" class="rounded bg-slate-800" />
+        Show reminder countdown alert on dashboard
+      </label>
+      <button class="w-full py-2.5 rounded-lg bg-sky-500 text-slate-950 font-semibold text-sm">Save Interval / Spec</button>
+    </form>
+  </div>
+  {% endif %}
+  {% if active_vehicle %}
+  <!-- Quick Update Odometer Modal (Manual or AI Dash Photo with Verification) -->
+  <div id="odoModal" class="modal hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md space-y-4">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-bold text-amber-400">📟 Update Current Odometer</h2>
+        <button type="button" onclick="closeModals()" class="text-slate-400">&#10005;</button>
+      </div>
+
+      {% if ai_enabled %}
+      <div class="bg-slate-800/60 border border-slate-700/80 rounded-xl p-3 space-y-2">
+        <label class="block text-xs font-semibold text-indigo-300">Optional: Snap Dash Photo to Auto-Fill (Verify Before Saving)</label>
+        <div class="flex gap-2 items-center">
+          <button type="button" onclick="snapCameraTo('odoAiFile', 'odoAiLbl')" class="px-2.5 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold shrink-0">📸 Camera</button>
+          <label class="flex-1 cursor-pointer px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 truncate text-center" id="odoAiLbl">🖼️ Gallery...</label>
+          <input type="file" id="odoAiFile" accept="image/*" onchange="updateFileLabel(this, 'odoAiLbl')" class="hidden" />
+          <button type="button" id="odoAiBtn" onclick="scanDashOdometer()" class="px-3 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-semibold text-xs shrink-0">Read Dash</button>
+        </div>
+        <div id="odoAiMsg" class="hidden text-xs rounded-lg p-2"></div>
+      </div>
+
+      {% endif %}
+      <form method="post" action="/vehicles/{{ active_vehicle.id }}/odometer" class="space-y-2.5">
+        <input type="hidden" name="source" id="odoSourceInput" value="Manual" />
+        <div class="grid grid-cols-2 gap-2">
+          <div><label class="block text-xs text-slate-400 mb-1">Date</label><input type="date" name="log_date" value="{{ today }}" required class="w-full bg-slate-800 rounded-lg px-3 py-2 text-sm" /></div>
+          <div><label class="block text-xs text-slate-400 mb-1">Verified Odometer (mi)</label><input type="number" name="odometer" id="odoValInput" value="" placeholder="Current: {{ active_vehicle.odometer or 0 }}" required class="w-full bg-slate-800 rounded-lg px-3 py-2 text-sm font-mono" /></div>
+        </div>
+        <div><label class="block text-xs text-slate-400 mb-1">Note (Optional)</label><input type="text" name="notes" placeholder="e.g. Monthly check-in" class="w-full bg-slate-800 rounded-lg px-3 py-2 text-sm" /></div>
+        <button class="w-full py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">Confirm &amp; Save Odometer</button>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+  <script>
+        function filterGarages(val) {
+      document.querySelectorAll(".other-rig-card").forEach(card => {
+        card.style.display = (val === "ALL" || card.dataset.garage === val) ? "block" : "none";
+      });
+    }
+        function openEditLog(kind, id, data) {
+      const vid = "{{ active_vehicle.id if active_vehicle else '' }}";
+      document.getElementById("editLogForm").action = "/vehicles/" + vid + "/" + kind + "/" + id + "/edit";
+      const box = document.getElementById("editLogFields");
+      box.innerHTML = "";
+      const add = (lbl, n, v, ph="", t="text", st="") => {
+        const wrap = document.createElement("div");
+        const l = document.createElement("label");
+        l.textContent = lbl;
+        l.className = "block text-xs text-slate-400 mb-1";
+        const i = document.createElement(t === "textarea" ? "textarea" : "input");
+        i.name = n; i.value = v ?? ""; i.placeholder = ph; if (t === "textarea") { i.rows = 2; } else { i.type = t; if (st) i.step = st; }
+        i.className = "w-full bg-slate-800 rounded px-3 py-1.5 text-sm";
+        wrap.appendChild(l); wrap.appendChild(i); box.appendChild(wrap);
+      };
+      add("Date", "log_date", data.date, "", "date");
+      add("Odometer (mi)", "odometer", data.odometer, "Odometer", "number");
+      const needsDef = {{ "true" if active_vehicle and active_vehicle.requires_def else "false" }};
+      if (kind === "fuel") {
+        document.getElementById("editLogTitle").textContent = needsDef ? "Edit Fuel / DEF Log" : "Edit Fuel Log";
+        add("Fuel Gallons", "gallons", data.gallons, "Fuel Gal", "number", "0.001");
+        add("Total Fuel Cost ($)", "total_cost", data.total_cost, "Total $", "number", "0.01");
+        if (needsDef) {
+          add("DEF Gallons", "def_gallons", data.def_gallons, "DEF Gal", "number", "0.01");
+          add("DEF Cost ($)", "def_cost", data.def_cost, "DEF $", "number", "0.01");
+        }
+      } else if (kind === "service") {
+        document.getElementById("editLogTitle").textContent = "Edit Service Record";
+        add("Service Category", "category", data.category, "Category");
+        add("Service Title", "title", data.title, "Title");
+        add("Parts / Fluids Used", "parts_used", data.parts_used, "Parts used", "textarea");
+        add("Total Cost ($)", "cost", data.cost, "Cost $", "number", "0.01");
+      } else if (kind === "odometer") {
+        document.getElementById("editLogTitle").textContent = "Edit Odometer Check-In";
+      } else {
+        document.getElementById("editLogTitle").textContent = "Edit Repair Record";
+        add("Vehicle System", "category", data.category, "Engine / Fuel");
+        add("Reported Issue / What's Happening", "symptom", data.symptom, "Symptom", "textarea");
+        add("What Broke / Diagnosis", "issue", data.issue, "Diagnosis");
+        add("What Was Done / Repair Action", "repair_action", data.repair_action, "Repair action", "textarea");
+        add("Parts Replaced", "parts_replaced", data.parts_replaced, "Parts replaced", "textarea");
+        add("Performed By (DIY or Shop)", "shop_or_diy", data.shop_or_diy, "DIY");
+        add("Total Cost ($)", "cost", data.cost, "Cost $", "number", "0.01");
+      }
+      add("Notes", "notes", data.notes, "Optional notes", "textarea");
+      const pWrap = document.createElement("div");
+      pWrap.innerHTML = "<label class=\"block text-xs text-slate-400 mb-1\">Attach / Replace Receipt Photo</label><input type=\"file\" name=\"photo\" accept=\"image/*\" class=\"w-full text-xs text-slate-400\" />";
+      box.appendChild(pWrap);
+      openModal("editLogModal");
+    }
+        function validateFuelForm(form) {
+      const galInput = form.querySelector("[name=gallons]");
+      if (!galInput) return true;
+      const fuel = parseFloat(galInput.value) || 0;
+      const defInput = form.querySelector("[name=def_gallons]");
+      const defVal = defInput ? (parseFloat(defInput.value) || 0) : 0;
+      if (fuel <= 0 && defVal <= 0) {
+        alert(defInput ? "Please enter Fuel gallons or DEF gallons greater than 0, or close the form to cancel." : "Please enter Fuel gallons greater than 0, or close the form to cancel.");
+        galInput.focus();
+        return false;
+      }
+      const fuelCostInput = form.querySelector("[name=total_cost]");
+      const fuelCost = fuelCostInput ? (parseFloat(fuelCostInput.value) || 0) : 0;
+      if (fuel > 0 && fuelCost <= 0) {
+        if (!confirm("No fuel dollar amount was entered ($0). Save anyway?\n\nClick Cancel to go back and enter the cost.")) {
+          fuelCostInput.focus();
+          return false;
+        }
+      }
+      const defCostInput = form.querySelector("[name=def_cost]");
+      const defCost = defCostInput ? (parseFloat(defCostInput.value) || 0) : 0;
+      if (defVal > 0 && defCost <= 0) {
+        if (!confirm("No DEF dollar amount was entered ($0). Save anyway?\n\nClick Cancel to go back and enter the cost.")) {
+          defCostInput.focus();
+          return false;
+        }
+      }
+      return true;
+    }
+            const SERVICE_HINTS = {
+      "Oil & Filter": ["e.g. Engine Oil & Filter Change", "e.g. 12 qts 5W-40 Full Synthetic, Filter LF16035"],
+      "Filters (Air/Cabin/Fuel)": ["e.g. Fuel Filters & Engine Air Filter", "e.g. Fleetguard FS53000 + FF53000, Wix 46930"],
+      "Transmission": ["e.g. Transmission Fluid & Filter Service", "e.g. 8 qts ATF+4 / Transynd, Filter 29539579"],
+      "Brakes / Rotors / Pads": ["e.g. Front Brake Pads & Rotors", "e.g. PowerStop Z36 Pads, Raybestos Rotors, DOT 4"],
+      "Transfer Case / Diffs": ["e.g. Front/Rear Diffs & Transfer Case Fluid", "e.g. 75W-90 Gear Oil (4 qts), ATF+4 (2 qts)"],
+      "Tires / Alignment": ["e.g. Tire Rotation, Balance & Alignment", "e.g. 65 PSI Front / 80 PSI Rear, Lug Torque 140 ft-lbs"],
+      "Coolant / Fluids": ["e.g. Coolant Flush & Thermostat", "e.g. 3 gal OAT 50/50 Coolant, OEM Thermostat"],
+      "Other Maintenance": ["e.g. Serpentine Belt, Wipers, or Battery", "e.g. Gates K081264HD Belt, Group 65 AGM Battery"]
+    };
+    function updateCategoryHints(cat, prefix) {
+      const pair = SERVICE_HINTS[cat] || SERVICE_HINTS["Other Maintenance"];
+      const t = document.getElementById(prefix + "Title");
+      const p = document.getElementById(prefix + "Parts");
+      if (t) t.placeholder = pair[0];
+      if (p) p.placeholder = pair[1];
+    }
+        const REPAIR_HINTS = {
+      "Engine / Fuel": ["e.g. Hard start warm, low rail pressure P0087", "e.g. Failed fuel rail pressure sensor", "e.g. Replaced sensor, cleared codes & test drove", "e.g. Bosch Fuel Rail Sensor 0281006325"],
+      "Transmission / Drivetrain": ["e.g. Vibration at 45 mph & clunking in reverse", "e.g. Worn rear driveshaft U-joint", "e.g. Pressed out old U-joint, installed & greased new", "e.g. Spicer 5-1350X Greaseable U-Joint"],
+      "Brakes": ["e.g. Pulling right & hot wheel smell", "e.g. Seized rear brake caliper piston", "e.g. Replaced caliper, flushed & bled brake line", "e.g. PowerStop Reman Caliper + DOT 4"],
+      "Suspension / Steering": ["e.g. Clunking over bumps & loose steering feel", "e.g. Worn lower ball joint & sway bar link", "e.g. Replaced ball joint & links, torqued to spec", "e.g. Moog K500348 Ball Joint + Links"],
+      "Electrical / Sensors": ["e.g. Slow crank & battery light flickering", "e.g. Weak alternator output & failing AGM battery", "e.g. Installed reman alternator & new AGM battery", "e.g. Denso 210-0842 Alternator + Group 65 AGM"],
+      "Cooling / HVAC": ["e.g. Sweet coolant smell & temp creeping up", "e.g. Coolant weeping from water pump seal", "e.g. Replaced water pump, thermostat & refilled coolant", "e.g. Gates 45005 Water Pump + OAT Coolant"],
+      "Exhaust / Emissions": ["e.g. Check engine light P229F / DEF countdown", "e.g. Failed downstream NOx sensor", "e.g. Replaced NOx sensor & ran stationary regen", "e.g. Mopar NOx Sensor 68210084AA"],
+      "Body / Hardware": ["e.g. Tailgate won't latch on right side", "e.g. Stretched tailgate latch cable", "e.g. Removed access panel & replaced latch cables", "e.g. Dorman 38534 Tailgate Cable Pair"]
+    };
+    function updateRepairHints(cat) {
+      const q = REPAIR_HINTS[cat] || ["e.g. What symptom was noticed?", "e.g. Root cause found", "e.g. Work performed to fix it", "e.g. Parts & part numbers"];
+      document.getElementById("repSymptom").placeholder = q[0];
+      document.getElementById("repIssue").placeholder = q[1];
+      document.getElementById("repAction").placeholder = q[2];
+      document.getElementById("repParts").placeholder = q[3];
+    }
+    function openNewService() {
+      document.getElementById("srvReminderId").value = "";
+      document.getElementById("srvLockedBadge").classList.add("hidden");
+      document.getElementById("srvCatWrap").classList.remove("hidden");
+      document.getElementById("srvTitle").readOnly = false;
+      document.getElementById("srvTitle").value = "";
+      document.getElementById("srvParts").value = "";
+      openModal("serviceModal");
+    }
+    function openPrefilledService(rem) {
+      document.getElementById("srvReminderId").value = rem.id || "";
+      const sel = document.getElementById("srvCategory");
+      for (const opt of sel.options) { if (opt.text === rem.category) { opt.selected = true; break; } }
+      document.getElementById("srvCatWrap").classList.add("hidden");
+      const titleInp = document.getElementById("srvTitle");
+      titleInp.value = rem.title || "";
+      titleInp.readOnly = true;
+      document.getElementById("srvParts").value = rem.parts || "";
+      const badge = document.getElementById("srvLockedBadge");
+      badge.textContent = "Scheduled Interval: " + rem.title + " (" + rem.category + ")";
+      badge.classList.remove("hidden");
+      openModal("serviceModal");
+    }
+        function openEditReminder(rem) {
+      const vid = "{{ active_vehicle.id if active_vehicle else '' }}";
+      document.getElementById("editReminderForm").action = "/vehicles/" + vid + "/reminders/" + rem.id + "/edit";
+      const sel = document.getElementById("editRemCategory");
+      for (const opt of sel.options) { if (opt.text === rem.category) { opt.selected = true; break; } }
+      document.getElementById("editRemTitle").value = rem.title || "";
+      document.getElementById("editRemParts").value = rem.default_parts || "";
+      document.getElementById("editRemMiles").value = rem.interval_miles || "";
+      document.getElementById("editRemMonths").value = rem.interval_months || "";
+      document.getElementById("editRemLastOdo").value = rem.last_done_odometer !== "" ? rem.last_done_odometer : "";
+      document.getElementById("editRemLastDate").value = rem.last_done_date || "";
+      document.getElementById("editRemShow").checked = Boolean(rem.show_reminder);
+      openModal("editReminderModal");
+    }
+            function updateFileLabel(inp, lblId) {
+      const lbl = document.getElementById(lblId);
+      if (lbl && inp.files && inp.files[0]) lbl.textContent = inp.files[0].name;
+    }
+    function snapCameraTo(targetInputId, lblId) {
+      const cam = document.createElement("input");
+      cam.type = "file";
+      cam.accept = "image/*";
+      cam.setAttribute("capture", "environment");
+      cam.onchange = () => {
+        if (cam.files && cam.files[0]) {
+          const dt = new DataTransfer();
+          dt.items.add(cam.files[0]);
+          const target = document.getElementById(targetInputId);
+          target.files = dt.files;
+          updateFileLabel(target, lblId);
+        }
+      };
+      cam.click();
+    }
+    async function runAiScan(e) {
+      e.preventDefault();
+      const f1 = document.getElementById("aiPhoto1").files[0];
+      const f2 = document.getElementById("aiPhoto2").files[0];
+      if (!f1) { alert("Please take or choose Photo 1 first."); return; }
+      const btn = document.getElementById("aiScanBtn");
+      const err = document.getElementById("aiScanErr");
+      err.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "Scanning with AI Vision...";
+      try {
+        const fd = new FormData();
+        fd.append("photos", f1);
+        if (f2) fd.append("photos", f2);
+        fd.append("note", document.getElementById("aiScanNote").value || "");
+        const res = await fetch("/api/ai-preview", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Scan failed");
+        const ex = data.extracted || {};
+        const dt = new DataTransfer();
+        dt.items.add(f1);
+        closeModals();
+        const rType = ex.record_type || "fuel";
+        const modalId = rType === "service" ? "serviceModal" : (rType === "repair" ? "repairModal" : "fuelModal");
+        if (rType === "service") openNewService(); else openModal(modalId);
+        const form = document.querySelector("#" + modalId + " form");
+        const setVal = (name, val) => { const el = form.querySelector("[name=" + name + "]"); if (el && val !== null && val !== undefined) el.value = val; };
+        setVal("log_date", ex.date);
+        setVal("odometer", ex.odometer);
+        if (rType === "fuel") {
+          setVal("gallons", ex.gallons);
+          setVal("total_cost", ex.total_cost);
+          setVal("def_gallons", ex.def_gallons);
+          setVal("def_cost", ex.def_cost);
+        } else if (rType === "service") {
+          setVal("title", ex.title);
+          setVal("parts_used", ex.parts_used);
+          setVal("cost", ex.total_cost);
+        } else {
+          setVal("symptom", ex.symptom);
+          setVal("issue", ex.title);
+          setVal("repair_action", ex.repair_action);
+          setVal("parts_replaced", ex.parts_used);
+          setVal("cost", ex.total_cost);
+          setVal("notes", ex.notes);
+        }
+        const fileInp = form.querySelector("input[type=file]");
+        if (fileInp) fileInp.files = dt.files;
+      } catch (errObj) {
+        err.textContent = errObj.message;
+        err.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Scan & Pre-Fill Form";
+      }
+    }
+        (function checkOdoReminder() {
+      const b = document.getElementById("odoCheckinBanner");
+      if (!b || !b.dataset.days) return;
+      const days = parseInt(b.dataset.days, 10);
+      if (!days || days <= 0) return;
+      const last = b.dataset.last ? new Date(b.dataset.last + "T00:00:00") : null;
+      const elapsed = last ? Math.floor((new Date() - last) / 86400000) : days + 1;
+      if (elapsed >= days) {
+        document.getElementById("odoCheckinText").textContent = last ? ("Odometer hasn't been updated in " + elapsed + " days (every " + days + " days).") : ("Odometer check-in due (every " + days + " days).");
+        b.classList.remove("hidden");
+      }
+    })();
+        async function scanDashOdometer() {
+      const f = document.getElementById("odoAiFile").files[0];
+      if (!f) return;
+      const btn = document.getElementById("odoAiBtn");
+      const msg = document.getElementById("odoAiMsg");
+      msg.className = "hidden text-xs rounded-lg p-2";
+      btn.disabled = true; btn.textContent = "Reading...";
+      try {
+        const fd = new FormData(); fd.append("photo", f);
+        const res = await fetch("/api/odometer-scan", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not read dash");
+        document.getElementById("odoValInput").value = data.odometer;
+        document.getElementById("odoSourceInput").value = "AI Dash Scan";
+        msg.textContent = "AI read " + Number(data.odometer).toLocaleString() + " mi — verify the number below and click Confirm & Save.";
+        msg.className = "text-xs rounded-lg p-2 bg-emerald-950/80 border border-emerald-700 text-emerald-200";
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = "text-xs rounded-lg p-2 bg-rose-950/80 border border-rose-700 text-rose-200";
+      } finally {
+        btn.disabled = false; btn.textContent = "📷 Read Dash";
+      }
+    }
+        async function runAiVoiceCmd(e) {
+      e.preventDefault();
+      const inp = document.getElementById("aiCmdInput");
+      const btn = document.getElementById("aiCmdBtn");
+      const box = document.getElementById("aiCmdResult");
+      box.className = "hidden text-xs rounded-lg p-2.5";
+      btn.disabled = true; btn.textContent = "Processing...";
+      try {
+        const res = await fetch("/api/ai-command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: inp.value })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || "Could not process command");
+        const items = (data.summary && data.summary.length) ? data.summary.join(" • ") : "No matching actions found.";
+        box.textContent = "Logged: " + items;
+        box.className = "text-xs rounded-lg p-2.5 bg-emerald-950/80 border border-emerald-700 text-emerald-200";
+        inp.value = "";
+        setTimeout(() => location.reload(), 1400);
+      } catch (err) {
+        box.textContent = err.message;
+        box.className = "text-xs rounded-lg p-2.5 bg-rose-950/80 border border-rose-700 text-rose-200";
+      } finally {
+        btn.disabled = false; btn.textContent = "Log via AI";
+      }
+    }
+    function openModal(id) { document.getElementById(id).classList.remove("hidden"); }
+    function closeModals() { document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden")); }
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeModals(); });
+  </script>
+</body>
+</html>

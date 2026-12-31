@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>DripTray</Name>
+  <Repository>ghcr.io/pforaker/driptray:latest</Repository>
+  <Registry>https://ghcr.io</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com</Support>
+  <Project>https://github.com</Project>
+  <Overview>Self-hosted, offline-capable vehicle fuel, DEF, preventative maintenance, and repair tracker with multi-user garages and optional AI Vision receipt/odometer scanning.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]</WebUI>
+  <Icon>https://githubusercontent.com</Icon>
+  <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Web interface port" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="AppData Storage" Target="/data" Default="/mnt/user/appdata/driptray" Mode="rw" Description="Persistent SQLite database and uploaded receipt/pump photos" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/driptray</Config>
+  <Config Name="Session Secret Key" Target="SECRET_KEY" Default="change-this-random-secret-key" Mode="" Description="Random secret string used to sign login session cookies" Type="Variable" Display="always" Required="true" Mask="true">change-this-random-secret-key</Config>
+  <Config Name="AI Vision Base URL (Optional)" Target="AI_BASE_URL" Default="" Mode="" Description="Optional OpenAI-compatible Vision endpoint (can also be configured in WebUI Settings)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="AI Vision API Key (Optional)" Target="AI_API_KEY" Default="" Mode="" Description="Optional API key for Gemini/OpenAI (leave blank for local Ollama)" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="AI Vision Model (Optional)" Target="AI_MODEL" Default="" Mode="" Description="Optional vision model ID (e.g. gemini-3.5-flash-lite, gpt-4o-mini, llama3.2-vision)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+</Container>

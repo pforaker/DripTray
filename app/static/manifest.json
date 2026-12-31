@@ -1,0 +1,16 @@
+{
+  "name": "DripTray",
+  "short_name": "DripTray",
+  "description": "Self-hosted vehicle maintenance, fuel, DEF, and mileage tracker",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#f59e0b",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DripTray — Settings</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <script src="/static/tailwind.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-16">
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-20">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-2.5 hover:opacity-90 transition" title="Garage Home">
+        <img src="/static/icon.svg" class="w-8 h-8" alt="DripTray" />
+        <span class="font-bold text-xl text-amber-400">DripTray</span>
+      </a>
+      <div class="flex items-center gap-2">
+        <a href="/" class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs hover:border-amber-400">← Garage</a>
+        <a href="/logout" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-xs">Logout</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 pt-6 space-y-6">
+    <div>
+      <h1 class="text-2xl font-bold">Account &amp; Garage Settings</h1>
+      <p class="text-sm text-slate-400">Signed in as <span class="text-amber-400 font-semibold">{{ user.username }}</span>{% if user.is_admin %} (Admin){% endif %}</p>
+    </div>
+
+    {% if msg %}
+    <div class="p-3 rounded-xl bg-emerald-950 border border-emerald-800 text-emerald-200 text-sm">{{ msg }}</div>
+    {% endif %}
+    {% if err %}
+    <div class="p-3 rounded-xl bg-rose-950 border border-rose-800 text-rose-200 text-sm">{{ err }}</div>
+    {% endif %}
+
+        <form method="post" action="/settings/garage" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div class="flex-1 space-y-1.5">
+        <label class="block font-bold text-lg text-amber-400">Your Garage Name</label>
+        <p class="text-xs text-slate-400">Customize how your garage appears on the home dashboard and in admin fleet views.</p>
+        <input name="garage_name" value="{{ user.garage_name or '' }}" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+      </div>
+      <button class="py-2 px-5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">Save Name</button>
+    </form>
+
+    <div class="grid md:grid-cols-2 gap-6">
+      <form method="post" action="/settings/password" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h2 class="font-bold text-lg text-amber-400">Change Password</h2>
+        <input type="password" name="current_password" placeholder="Current password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <input type="password" name="new_password" placeholder="New password" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <button class="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm">Update Password</button>
+      </form>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 flex flex-col justify-between">
+        <div class="space-y-2">
+          <h2 class="font-bold text-lg text-sky-400">Personal API Key</h2>
+          <p class="text-xs text-slate-400">Used by phone shortcuts &amp; AI assistants to POST photos to <code>/api/ai-log</code>.</p>
+          <input readonly value="{{ user.api_key }}" onclick="this.select()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-amber-300" />
+        </div>
+        <form method="post" action="/settings/api-key" onsubmit="return confirm('Generate a new API key? Your old key will stop working immediately.')">
+          <button class="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-sm">Regenerate API Key</button>
+        </form>
+      </div>
+    </div>
+
+    {% if user.is_admin %}
+    <!-- Admin AI Vision Provider Config -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-bold text-lg text-sky-400">AI Vision Receipt &amp; Pump Scanner (Admin)</h2>
+          <p class="text-xs text-slate-400">Configure any OpenAI-compatible Vision model so users can scan pump screens, odometers, and receipts.</p>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-url="https://generativelanguage.googleapis.com/v1beta/openai" data-model="gemini-3.5-flash-lite" onclick="applyAiPreset(this)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-sky-300">Gemini Preset</button>
+          <button type="button" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini" onclick="applyAiPreset(this)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-emerald-300">OpenAI Preset</button>
+          <button type="button" data-url="http://192.168.1.100:11434/v1" data-model="llama3.2-vision" onclick="applyAiPreset(this)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">Ollama Preset</button>
+        </div>
+      </div>
+      <form method="post" action="/settings/ai" class="grid sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">AI Base URL</label>
+          <input name="ai_base_url" id="aiBaseUrl" value="{{ ai_cfg.base_url or '' }}" placeholder="https://googleapis.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">AI API Key</label>
+          <input type="password" name="ai_api_key" value="{{ ai_cfg.api_key or '' }}" placeholder="AIzaSy... (leave blank for local Ollama)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Vision Model</label>
+          <input name="ai_model" id="aiModel" value="{{ ai_cfg.model or '' }}" placeholder="gemini-3.5-flash-lite" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono" />
+        </div>
+        <div class="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
+          <label class="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+            <input type="checkbox" name="ai_enabled" id="aiEnabledBox" value="1" {% if ai_cfg.enabled %}checked{% endif %} class="rounded bg-slate-800" />
+            <span>Enable AI Features (Voice/Text Bar &amp; Camera Scan)</span>
+          </label>
+          <button class="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm">Save AI Settings</button>
+        </div>
+      </form>
+    </div>
+    <script>
+      function applyAiPreset(btn) {
+        document.getElementById("aiBaseUrl").value = btn.dataset.url;
+        document.getElementById("aiModel").value = btn.dataset.model;
+        document.getElementById("aiEnabledBox").checked = true;
+      }
+    </script>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+      <div>
+        <h2 class="font-bold text-lg text-emerald-400">User Management (Admin)</h2>
+        <p class="text-xs text-slate-400">Create separate accounts for family members or drivers—each user manages their own private garage and API key.</p>
+      </div>
+
+      <form method="post" action="/settings/users" class="grid sm:grid-cols-4 gap-2">
+        <input name="username" placeholder="New username" required class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <input type="password" name="password" placeholder="Temporary password" required class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" />
+        <label class="flex items-center gap-2 text-sm text-slate-300 px-2">
+          <input type="checkbox" name="is_admin" value="1" class="rounded bg-slate-800" />
+          Admin privileges
+        </label>
+        <button class="py-2 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm">+ Create User</button>
+      </form>
+
+      <div class="divide-y divide-slate-800 border-t border-slate-800 pt-2">
+        {% for u in all_users %}
+        <div class="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-sm {% if not u.is_active %}opacity-60{% endif %}">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold">{{ u.username }}</span>
+              {% if u.is_admin %}<span class="px-2 py-0.5 text-xs rounded bg-amber-950 text-amber-300 border border-amber-800">Admin</span>{% endif %}
+              {% if not u.is_active %}<span class="px-2 py-0.5 text-xs rounded bg-slate-800 text-slate-400 border border-slate-700">Archived / Inactive</span>{% endif %}
+            </div>
+            <form method="post" action="/settings/users/{{ u.id }}/garage" class="flex items-center gap-1.5">
+              <input name="garage_name" value="{{ u.garage_name or '' }}" placeholder="Garage name" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs" />
+              <button class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">Rename</button>
+            </form>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            {% if all_users | length > 1 %}
+            <form method="post" action="/settings/users/{{ u.id }}/transfer-garage" onsubmit="return confirm('Transfer ALL vehicles from {{ u.username }} to the selected user?')" class="flex items-center gap-1">
+              <select name="to_user_id" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs">
+                {% for dest in all_users if dest.id != u.id %}
+                <option value="{{ dest.id }}">{{ dest.username }} ({{ dest.garage_name or 'Garage' }})</option>
+                {% endfor %}
+              </select>
+              <button class="px-2.5 py-1 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-800 text-sky-300 text-xs">Transfer Garage</button>
+            </form>
+            {% endif %}
+
+            {% if u.id != user.id %}
+            <form method="post" action="/settings/users/{{ u.id }}/toggle-active">
+              <button class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300">
+                {{ "Archive User" if u.is_active else "Restore User" }}
+              </button>
+            </form>
+            <form method="post" action="/settings/users/{{ u.id }}/delete" onsubmit="return confirm('PERMANENTLY delete user {{ u.username }} and all their vehicles? Consider Archiving instead.')">
+              <button class="px-2.5 py-1 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 text-xs">Delete</button>
+            </form>
+            {% else %}
+            <span class="text-xs text-slate-500">Current User</span>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </main>
+
+  <footer class="text-center text-xs text-slate-500 py-6">
+    DripTray v{{ version | default("0.1.0") }} • Open-Source under <a href="/license" target="_blank" class="text-amber-400/80 hover:underline">GNU GPLv3</a>
+  </footer>
+</body>
+</html>

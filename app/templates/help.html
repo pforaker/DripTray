@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DripTray — User Guide</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <script src="/static/tailwind.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-16">
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 py-3.5 sm:py-3 flex items-center justify-between gap-3">
+      <a href="/" class="flex items-center gap-2.5 hover:opacity-90 transition" title="Garage Home">
+        <img src="/static/icon.svg" class="w-8 h-8" alt="DripTray" />
+        <span class="font-bold text-xl text-amber-400">DripTray</span>
+      </a>
+      <div class="flex items-center gap-2">
+        <a href="/" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm sm:text-xs hover:border-amber-400">&larr; Garage</a>
+        <a href="/settings" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-sm sm:text-xs hover:border-amber-400">Settings</a>
+        <a href="/logout" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 text-slate-400 text-sm sm:text-xs">Logout</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 pt-6 space-y-6">
+    <div>
+      <h1 class="text-2xl sm:text-3xl font-bold text-amber-400">DripTray User Guide</h1>
+      <p class="text-sm text-slate-400 mt-1">Everyday workflow guide for managing your garage, tracking fuel &amp; DEF, scheduling service intervals, and logging repairs.</p>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-5">
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-amber-400">1. Garage Overview &amp; Starring Rigs</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>Garage Home:</strong> Click the top-left <strong>DripTray</strong> logo anytime to view all of your active vehicles at a glance.</li>
+          <li><strong>Alphabetical &amp; Starred Sorting:</strong> Vehicles are sorted alphabetically by Name. Click the <strong>&#9734;</strong> star on any vehicle card or header to pin your most-used daily drivers to the top.</li>
+          <li><strong>Odometer Check-Ins &amp; Reminders:</strong> Click <strong>Update Mileage</strong> on any vehicle card to log a manual reading or snap a dash photo for AI verification before saving. You can also set a recurring check-in reminder (every X days) inside <strong>Edit Rig</strong> and edit or delete entries in the <strong>Odometer Check-In Log</strong>.</li>
+          <li><strong>Archiving &amp; Restoring:</strong> Sold or retired a vehicle? Click <strong>Edit Rig &rarr; Archive Rig</strong> to hide it from daily menus while keeping all history safe. Restore it anytime from Garage Overview or via the <strong>Restore Rig</strong> button on the archived vehicle's header.</li>
+        </ul>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-amber-400">2. Fuel &amp; DEF Logging</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>MPG Calculations:</strong> <em>Avg Fuel Economy</em> and <em>Last Fill-Up</em> calculate automatically once at least two fuel fill-ups are logged at different odometer readings.</li>
+          <li><strong>Diesel &amp; DEF Rigs:</strong> Enable <strong>Requires DEF</strong> when adding or editing a diesel vehicle to unlock DEF gallon/cost fields and a dedicated <strong>DEF Usage (mi/gal)</strong> stat card.</li>
+          <li><strong>Zero-Gallon &amp; Free Fuel Checks:</strong> DripTray blocks accidental 0-gallon entries, while allowing $0 fuel entries (like a spare gas can) after a quick confirmation prompt.</li>
+        </ul>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-sky-400">3. Maintenance Intervals &amp; Fluid Specs</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>Store Part Numbers &amp; Capacities:</strong> Click <strong>+ Interval / Spec</strong> to save oil weights, filter part numbers, and mileage/month cycles right on each vehicle.</li>
+          <li><strong>Setup Without Logging:</strong> Leave <em>Last Done Odometer</em> blank if you are just building a vehicle's spec sheet in advance without starting a countdown yet.</li>
+          <li><strong>Reference-Only Specs:</strong> Uncheck <em>Show reminder countdown alert</em> to tuck items (like wiper blade sizes or battery group numbers) into the collapsible <strong>Saved Vehicle Fluid &amp; Part Specs</strong> drawer.</li>
+          <li><strong>1-Click Log Service:</strong> Click <strong>Log Service</strong> on any interval card to open the service form pre-filled with your part numbers and automatically reset the interval when saved.</li>
+        </ul>
+      </section>
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-emerald-400">4. Service Records &amp; Operating Cost</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>Preventative Maintenance:</strong> Click <strong>+ Service</strong> to log oil changes, filter swaps, fluid flushes, or alignments, including parts used, cost, DIY vs. Shop, and receipt photos.</li>
+          <li><strong>Editing Mistakes:</strong> Click the <strong>&#9998;</strong> pencil icon on any Fuel, Service, Repair, or Interval card to fix typos or attach a receipt photo after the fact.</li>
+          <li><strong>Operating Cost / Mi:</strong> Calculated automatically across every dollar spent (Fuel + DEF + Services + Repairs) divided by your total tracked mileage span.</li>
+        </ul>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-rose-400">5. Repair Troubleshooting Logs</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>Structured Diagnostics:</strong> Click <strong>+ Repair</strong> to capture the full repair story: <em>Vehicle System</em> &rarr; <em>Reported Issue / What's Happening</em> &rarr; <em>What Broke / Diagnosis</em> &rarr; <em>What Was Done / Repair Action</em> &rarr; <em>Parts Replaced</em>.</li>
+          <li><strong>Warranty &amp; Part Notes:</strong> Use the multi-line notes box to save part warranty details, torque specs, or shop invoice numbers alongside a photo of the receipt or broken part.</li>
+        </ul>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5">
+        <h2 class="text-lg font-bold text-amber-400">6. Multi-User Garages, Admin &amp; Mobile</h2>
+        <ul class="text-sm text-slate-300 space-y-2 list-disc pl-5">
+          <li><strong>Custom Garages:</strong> Every user gets their own garage (renameable anytime in <strong>Settings</strong>). Admins see their own garage first, plus a filterable <strong>Other Garages</strong> fleet view.</li>
+          <li><strong>Transfers &amp; User Archiving:</strong> Admins can transfer a single rig (inside <strong>Edit Rig</strong>) or transfer an entire user's garage in <strong>Settings</strong>, and archive inactive users without losing vehicle history.</li>
+          <li><strong>AI Vision &amp; Voice Logging (Optional):</strong> Admins can enable or disable AI features anytime in <strong>Settings</strong> (supporting Gemini, OpenAI, or local Ollama). When enabled, use <strong>AI Scan</strong> on any vehicle to snap 1 or 2 photos (e.g., pump screen + dash odometer) to pre-fill forms, or use the <strong>Quick AI Voice / Text Log</strong> bar on Garage Overview to dictate multi-rig updates.</li>
+          <li><strong>Mobile Shortcuts:</strong> Add DripTray to your phone's Home Screen, or use Android <em>HTTP Shortcuts</em> / Apple Shortcuts with your <code class="text-amber-300">dt_...</code> API key from <strong>Settings</strong> against <code class="text-amber-300">POST /api/ai-command</code> (<code class="text-amber-300">text</code>) or <code class="text-amber-300">POST /api/ai-log</code> (<code class="text-amber-300">photos</code>).</li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="pt-4 border-t border-slate-800/80 text-center text-xs text-slate-500">
+      DripTray v{{ version }} &bull; Open-Source Self-Hosted Vehicle Maintenance &amp; Fuel Tracker &bull; Licensed under <a href="/license" target="_blank" class="text-amber-400 hover:underline">GNU GPLv3</a>
+    </div>
+  </main>
+</body>
+</html>

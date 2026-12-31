@@ -1,0 +1,19 @@
+services:
+  driptray:
+    build: .
+    image: driptray:latest
+    container_name: driptray
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=America/Chicago
+      - PUID=1000
+      - PGID=1000
+      - SECRET_KEY=change-this-to-a-random-string
+      # Optional AI Vision settings (supports OpenAI, Gemini, or self-hosted Ollama)
+      - AI_BASE_URL=
+      - AI_API_KEY=
+      - AI_MODEL=
